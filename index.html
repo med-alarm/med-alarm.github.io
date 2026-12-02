@@ -58,6 +58,8 @@
   #dock .c { background:var(--card); color:var(--brand); border:2px solid var(--brand); padding:11px 6px; }
   /* 휴대폰 캘린더: [아이폰 캘린더] [구글 캘린더] 나란히 */
   .cal { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:16px; align-items:start; }
+  #add.go { animation:go 1s ease-in-out 3; } @keyframes go { 50% { background:var(--soft); transform:scale(1.03); } }
+  #gohint { display:none; text-align:center; font-weight:700; color:var(--brand); margin:10px 0 0; font-size:15px; }
   .cal a.btn { margin:0; font-size:15.5px; padding:13px 4px; white-space:nowrap; }
   #gbtns { display:grid; gap:8px; }
   a.btn.sec { background:var(--card); color:var(--brand); border:2px solid var(--brand); font-size:17px; padding:14px; margin-top:4px; }
@@ -149,10 +151,12 @@
   <a class="btn off" id="kakao" href="#">카카오톡으로 알림 받기</a>
   <p class="help" id="khelp">처음 한 번은 카카오 동의 화면이 나와요. <b>동의하고 계속하기</b>를 누르면 등록됩니다.</p>
   <div id="dock"><div><a class="k" id="dock-k" href="#">카카오톡으로 알림 받기</a><a class="c" id="dock-c" href="#cal">휴대폰 캘린더 ↓</a></div></div>
+  <p id="gohint">Safari로 열었어요. 아래 <b>아이폰 캘린더</b>를 눌러 등록을 마쳐 주세요.</p>
   <div class="cal" id="cal">
     <a class="btn sec off" id="add" href="#">아이폰 캘린더</a>
     <div id="gbtns"></div>
   </div>
+  <p id="sfhint" class="help" style="display:none">아이폰 캘린더는 Safari에서 등록돼요. 버튼을 눌러도 Safari가 열리지 않으면 화면의 공유·메뉴(⋯)에서 <b>Safari로 열기</b>를 눌러 주세요.</p>
   <p class="help" id="help">휴대폰 캘린더에 직접 넣으려면 기종에 맞는 버튼을 누르세요.</p>
 
   <div id="how" role="dialog" aria-modal="true" aria-labelledby="how-t"><div class="box">
@@ -233,6 +237,9 @@
   else if (kind === 'x') { T.x1 = DEFT.x1; DT.x1 = tomorrow; if (XN > 1) { T.x2 = DEFT.x2; DT.x2 = tomorrow; } }
   else if (kind) T[kind] = DEFT[kind];
   if (kind === 'c') DT.c = isoDate(today0());
+  // 카카오톡 브라우저 → Safari로 넘어올 때 이어받는 값 (손님이 바꾼 시각·날짜). 형식이 맞는 것만, 원래 있던 칸에만
+  (q.get('tt') || '').split(',').forEach(x => { const m = /^([a-z0-9]{1,3}):(\d{2}:\d{2})$/.exec(x); if (m && m[1] in T) T[m[1]] = m[2]; });
+  (q.get('dd') || '').split(',').forEach(x => { const m = /^([a-z0-9]{1,3}):(\d{4}-\d{2}-\d{2})$/.exec(x); if (m && m[1] in DT) DT[m[1]] = m[2]; });
   const r5 = v => { let m = Math.round((+v.slice(0, 2) * 60 + +v.slice(3)) / 5) * 5 % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
   const plusH = (t, h) => { const m = (+t.slice(0, 2) * 60 + +t.slice(3) + h * 60) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
   // 달력 색: 시간대마다 고정, 1회성(소진·새 팩)은 빨강, 나머지 단독 복용은 약국 초록
@@ -412,12 +419,26 @@
     return n ? `${n} · ${it.name}` : `약 복용 (${it.name})`; };
 
   let icsUrl = '';
+  const UA = navigator.userAgent;
+  const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+  const KAKAO_APP = /KAKAOTALK/i.test(UA);
+  const IOS_SAFARI = IOS && /Safari\//.test(UA) && !/CriOS|FxiOS|EdgiOS|OPiOS|KAKAOTALK|NAVER|Line\/|Instagram|FBAN|FBAV|DaumApps|whale/i.test(UA);
+  // Safari로 넘길 주소: 원래 QR 값 + 손님이 바꾼 시각(tt)·날짜(dd)·이름(nm)·체크(tk, zz) + 아이폰 캘린더로 안내(go)
+  function carryUrl() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    ['tt', 'dd', 'nm', 'tk', 'zz', 'go'].forEach(k => h.delete(k));
+    const tt = Object.entries(T).map(([k, v]) => `${k}:${v}`).join(','), dd = Object.entries(DT).map(([k, v]) => `${k}:${v}`).join(',');
+    if (tt) h.set('tt', tt); if (dd) h.set('dd', dd); if (aname()) h.set('nm', aname());
+    if ($('took').checked) h.set('tk', '1'); if ($('zchk').checked) h.set('zz', '1');
+    h.set('go', 'ics');
+    return location.origin + location.pathname + '#' + h.toString();
+  }
   function build() { buildCore(); dockSync(); }   // 화면을 다시 그린 뒤 하단 막대도 맞춤
   function buildCore() {
     const a1 = $('add'), ak = $('kakao');
     const hide = msg => {
       $('sum').style.display = msg ? '' : 'none'; $('sum').classList.remove('cal2'); $('sum').textContent = msg || '';
-      ak.classList.add('off'); $('cal').style.display = 'none'; $('help').style.display = 'none';
+      ak.classList.add('off'); $('cal').style.display = 'none'; $('help').style.display = 'none'; $('sfhint').style.display = 'none';
     };
     if (!q.get('p')) {        // QR 없이 들어온 경우: 서비스 소개 + 예시
       $('namebox').style.display = 'none';
@@ -471,10 +492,17 @@
         'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'].join('\r\n');
     });
     const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//med-alarm//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...ev, 'END:VCALENDAR'].join('\r\n');
+    //  - Safari: Blob 주소만 (파일 이름 없음) → 다운로드 없이 '모두 추가'
+    //  - 아이폰의 Safari가 아닌 곳(카카오톡·네이버·인스타그램 등 앱 브라우저, Chrome 등): 같은 화면을 Safari로 열어 줌
+    //    (바꾼 시각·이름·체크 상태를 주소에 실어서). 카카오톡은 카카오 외부 브라우저 열기, 나머지는 iOS 17+ x-safari-https
+    //  - 아이폰이 아닌 기기(안드로이드·PC): Blob + 파일 이름
     if (icsUrl) URL.revokeObjectURL(icsUrl);       // 시각을 바꿀 때마다 새로 만들고 이전 것은 정리
     icsUrl = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
-    a1.href = icsUrl;
-    a1.download = '복약알림.ics';
+    a1.removeAttribute('download');
+    if (IOS && KAKAO_APP) a1.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(carryUrl());
+    else if (IOS && !IOS_SAFARI) a1.href = carryUrl().replace(/^https:\/\//, 'x-safari-https://');
+    else { a1.href = icsUrl; if (!IOS) a1.download = '복약알림.ics'; }
+    $('sfhint').style.display = IOS && !IOS_SAFARI && !KAKAO_APP ? 'block' : 'none';
     a1.classList.remove('off');
 
     // 구글: 항목마다 '일정 추가' 화면 (반복 포함). 안드로이드는 QR/ics로 반복이 안 넘어가서 이 방식만 (2026-11-19 시험)
@@ -514,8 +542,18 @@
   $('dock-c').onclick = e => { e.preventDefault(); $('cal').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
 
   $('zchk').onchange = build;
+  if (ok) {
+    const nm = (q.get('nm') || '').slice(0, 10); if (nm) $('aname').value = nm;
+    if (q.get('tk') === '1') $('took').checked = true;
+    if (q.get('zz') === '1') $('zchk').checked = true;
+  }
   if (ok) rows();
   build();
+  // 카카오톡 브라우저에서 넘어온 경우: 아이폰 캘린더 버튼으로 안내
+  if (ok && q.get('go') === 'ics' && !$('add').classList.contains('off')) {
+    $('gohint').style.display = 'block'; $('add').classList.add('go');
+    setTimeout(() => $('gohint').scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+  }
 })();
 </script>
 </body>
