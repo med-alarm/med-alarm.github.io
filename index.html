@@ -495,13 +495,14 @@
     //  - Safari: Blob 주소만 (파일 이름 없음) → 다운로드 없이 '모두 추가'
     //  - 아이폰의 Safari가 아닌 곳(카카오톡·네이버·인스타그램 등 앱 브라우저, Chrome 등): 같은 화면을 Safari로 열어 줌
     //    (바꾼 시각·이름·체크 상태를 주소에 실어서). 카카오톡은 카카오 외부 브라우저 열기, 나머지는 iOS 17+ x-safari-https
-    //  - 아이폰이 아닌 기기(안드로이드·PC): Blob + 파일 이름
+    //  - 아이폰이 아닌 기기(안드로이드·PC): 버튼 동작 없음
     if (icsUrl) URL.revokeObjectURL(icsUrl);       // 시각을 바꿀 때마다 새로 만들고 이전 것은 정리
     icsUrl = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
     a1.removeAttribute('download');
     if (IOS && KAKAO_APP) a1.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(carryUrl());
     else if (IOS && !IOS_SAFARI) a1.href = carryUrl().replace(/^https:\/\//, 'x-safari-https://');
-    else { a1.href = icsUrl; if (!IOS) a1.download = '복약알림.ics'; }
+    else if (IOS) a1.href = icsUrl;
+    else { a1.href = '#'; a1.onclick = e => e.preventDefault(); }   // 아이폰이 아닌 기기: 누르지 않음
     $('sfhint').style.display = IOS && !IOS_SAFARI && !KAKAO_APP ? 'block' : 'none';
     a1.classList.remove('off');
 
