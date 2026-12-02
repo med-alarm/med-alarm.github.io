@@ -411,6 +411,7 @@
     if (it.code === 'np' || it.code === 'z') return n ? `${n} · ${it.name}` : it.name;
     return n ? `${n} · ${it.name}` : `약 복용 (${it.name})`; };
 
+  let icsUrl = '';
   function build() { buildCore(); dockSync(); }   // 화면을 다시 그린 뒤 하단 막대도 맞춤
   function buildCore() {
     const a1 = $('add'), ak = $('kakao');
@@ -459,7 +460,8 @@
     ak.href = KAKAO_WORKER + '?' + new URLSearchParams(kq).toString();
     ak.classList.remove('off');
 
-    // 아이폰: ics 데이터 주소 → '캘린더에 추가' 화면에서 반복 포함 바로 등록 (다운로드 없음)
+    // 아이폰: 휴대폰 안에서 만든 ics 파일(Blob, 이름 .ics) → '모두 추가' 화면에서 반복 포함 등록
+    //  data: 주소는 iOS Safari가 막음(2026-12-02 시험). Blob+파일 이름 방식만 Safari·카카오톡 브라우저 둘 다 됨
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
     const dt = d => `${ymd(d)}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
     const ev = R.items.map(it => {
@@ -469,7 +471,10 @@
         'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'].join('\r\n');
     });
     const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//med-alarm//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...ev, 'END:VCALENDAR'].join('\r\n');
-    a1.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+    if (icsUrl) URL.revokeObjectURL(icsUrl);       // 시각을 바꿀 때마다 새로 만들고 이전 것은 정리
+    icsUrl = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+    a1.href = icsUrl;
+    a1.download = '복약알림.ics';
     a1.classList.remove('off');
 
     // 구글: 항목마다 '일정 추가' 화면 (반복 포함). 안드로이드는 QR/ics로 반복이 안 넘어가서 이 방식만 (2026-11-19 시험)
