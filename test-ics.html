@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>아이폰 캘린더 시험</title>
+<style>
+body{font:16px/1.5 -apple-system,sans-serif;margin:0;padding:20px;background:#f5f8f6;color:#14201a}
+h1{font-size:19px;margin:0 0 4px}p{color:#5f6d66;font-size:14px;margin:0 0 16px}
+a,button{display:block;width:100%;box-sizing:border-box;text-align:center;margin:0 0 12px;padding:15px;border-radius:12px;border:2px solid #0CAB60;background:#fff;color:#0CAB60;font:700 16px -apple-system,sans-serif;text-decoration:none}
+small{display:block;font-weight:400;color:#5f6d66;font-size:12.5px;margin-top:2px}
+#ua{font-size:11.5px;word-break:break-all;color:#8a8a8a}
+</style></head><body>
+<h1>아이폰 캘린더 시험 (A~E)</h1>
+<p>각 버튼을 눌러 '모두 추가'(또는 캘린더 추가) 화면이 뜨는지 확인해 주세요. 내일 오전 9시·오후 9시 시험 일정 2개(2회 반복)입니다. 추가된 일정은 지우셔도 됩니다.</p>
+<a id="a">A. 지금 방식 (data 주소 링크)<small>href = data:text/calendar</small></a>
+<a id="b">B. Blob 주소 링크<small>href = blob:, type text/calendar</small></a>
+<a id="c">C. Blob + 파일 이름(.ics)<small>download="복약알림.ics"</small></a>
+<button id="d">D. Blob 주소로 이동 (스크립트)<small>location.href = blob:</small></button>
+<button id="e">E. data 주소로 이동 (스크립트)<small>location.href = data:</small></button>
+<p id="ua"></p>
+<script>
+(function () {
+  const pad = n => String(n).padStart(2, '0');
+  const t = new Date(); t.setDate(t.getDate() + 1);
+  const ymd = `${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}`;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const ev = (h, name) => ['BEGIN:VEVENT', `UID:${ymd}${h}-${Math.random().toString(36).slice(2)}@med-alarm`, `DTSTAMP:${stamp}`,
+    `SUMMARY:${name}`, `DTSTART:${ymd}T${h}0000`, `DTEND:${ymd}T${h}1000`, 'RRULE:FREQ=DAILY;INTERVAL=1;COUNT=2',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${name}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'].join('\r\n');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//med-alarm//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    ev('09', '시험 · 아침'), ev('21', '시험 · 저녁'), 'END:VCALENDAR'].join('\r\n');
+  const data = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+  const blob = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+  document.getElementById('a').href = data;
+  document.getElementById('b').href = blob;
+  const c = document.getElementById('c'); c.href = blob; c.download = '복약알림.ics';
+  document.getElementById('d').onclick = () => { location.href = blob; };
+  document.getElementById('e').onclick = () => { location.href = data; };
+  document.getElementById('ua').textContent = navigator.userAgent;
+})();
+</script>
+</body></html>
