@@ -96,10 +96,15 @@
   .g .on b { background:var(--brand); color:#fff !important; font-weight:700; }
   .g em { display:flex; gap:2px; height:5px; margin-top:2px; }
   .g em i { display:block; width:5px; height:5px; border-radius:50%; }
-  .sum details { border-top:1px solid var(--line); margin-top:4px; }
-  .sum summary { list-style:none; text-align:center; font-size:13.5px; color:var(--brand); padding:8px 0 4px; cursor:pointer; }
+  .sum summary { list-style:none; cursor:pointer; }
   .sum summary::-webkit-details-marker { display:none; }
-  .sum summary::after { content:' ▾'; } .sum details[open] summary::after { content:' ▴'; }
+  .sum summary u { display:block; text-decoration:none; text-align:center; font-size:13.5px; color:var(--brand); padding:8px 0 4px; border-top:1px solid var(--line); margin-top:4px; }
+  .sum summary u::after { content:' ▾'; }
+  .sum details[open] summary u::after { content:' ▴'; }
+  .sum details[open] summary .wk { display:none; }
+  .sum summary .cl, .sum details[open] summary .op { display:none; }
+  .sum details[open] summary .cl { display:inline; }
+  .sum details[open] summary u { border-top:0; margin-top:0; padding-top:2px; }
   .pcal { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; margin-top:4px; }
   .pcal::-webkit-scrollbar { display:none; }
   .pcal .m { flex:0 0 100%; scroll-snap-align:start; }
@@ -389,8 +394,9 @@
     }
     const lg = groups.map(g => `<span><i style="background:${dotOf(g.code)}"></i>${g.label} ${g.ts.join(' · ')}</span>`).join('');
     const head = isoDate(first) === isoDate(last) ? md(first) : `${md(first)} ~ ${md(last)}`;
-    return `<div class="st"><b>${head}</b><div class="lg">${lg}</div></div><div class="g">${strip}</div>`
-      + `<details${openAll ? ' open' : ''}><summary>달력 전체 보기</summary><div class="pcal">${months}</div>${yms.length > 1 ? '<p class="hint">옆으로 밀면 다음 달이 보여요</p>' : ''}</details>`;
+    // 한 주 줄은 <summary> 안에 둬서, 펼치면 숨기고 전체 달력만 보이게 (줄이 두 번 나오지 않도록)
+    return `<div class="st"><b>${head}</b><div class="lg">${lg}</div></div>`
+      + `<details${openAll ? ' open' : ''}><summary><div class="g wk">${strip}</div><u><span class="op">달력 전체 보기</span><span class="cl">달력 접기</span></u></summary><div class="pcal">${months}</div>${yms.length > 1 ? '<p class="hint">옆으로 밀면 다음 달이 보여요</p>' : ''}</details>`;
   }
 
   function rruleOf(it) {
