@@ -81,6 +81,31 @@
   .intro .ex { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 10px; }
   .intro .ex a { padding:8px 12px; border:1.5px solid var(--line); border-radius:999px; color:var(--fg); text-decoration:none; font-size:14.5px; background:var(--bg); }
   .sum { background:var(--soft); border-radius:12px; padding:12px 14px; margin-top:16px; font-weight:700; }
+  /* 요약 = 기간 + 범례 + 한 주 달력 (+ 펼치는 전체 달력). 점 1개 = 알림 1번, 색 = 시간대 */
+  .sum.cal2 { padding:12px 12px 6px; }
+  .sum .st { margin:0 2px 6px; } .sum .st > b { font-size:15.5px; }
+  .sum .lg { display:flex; flex-wrap:wrap; gap:2px 12px; font-size:13px; font-weight:500; color:var(--dim); margin-top:2px; }
+  .sum .lg span { display:flex; align-items:center; gap:5px; white-space:nowrap; }
+  .sum .lg i { display:block; width:8px; height:8px; border-radius:50%; }
+  .g { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; }
+  .g span { height:36px; display:flex; flex-direction:column; align-items:center; font-size:13.5px; font-weight:500; }
+  .g .w { height:18px; font-size:11px; color:var(--dim); }
+  .g b { font-weight:500; width:25px; height:25px; line-height:25px; border-radius:50%; }
+  .g .s b, .g .w.s { color:#e2574c; }
+  .g .td b { box-shadow:inset 0 0 0 1.5px var(--dim); }
+  .g .on b { background:var(--brand); color:#fff !important; font-weight:700; }
+  .g em { display:flex; gap:2px; height:5px; margin-top:2px; }
+  .g em i { display:block; width:5px; height:5px; border-radius:50%; }
+  .sum details { border-top:1px solid var(--line); margin-top:4px; }
+  .sum summary { list-style:none; text-align:center; font-size:13.5px; color:var(--brand); padding:8px 0 4px; cursor:pointer; }
+  .sum summary::-webkit-details-marker { display:none; }
+  .sum summary::after { content:' ▾'; } .sum details[open] summary::after { content:' ▴'; }
+  .pcal { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; margin-top:4px; }
+  .pcal::-webkit-scrollbar { display:none; }
+  .pcal .m { flex:0 0 100%; scroll-snap-align:start; }
+  .pcal .mh { display:flex; justify-content:space-between; align-items:baseline; margin:0 4px 4px; }
+  .pcal .mh b { font-size:14.5px; } .pcal .mh span { font-size:12px; font-weight:500; color:var(--dim); }
+  .sum .hint { text-align:center; font-size:12px; font-weight:500; color:var(--dim); margin:2px 0 4px; }
   a.btn { display:block; text-align:center; background:var(--brand); color:#fff; text-decoration:none; font-weight:800;
           font-size:18px; padding:16px; border-radius:14px; margin:14px 0 8px; }
   a.btn.off { opacity:.35; pointer-events:none; }
@@ -205,6 +230,9 @@
   if (kind === 'c') DT.c = isoDate(today0());
   const r5 = v => { let m = Math.round((+v.slice(0, 2) * 60 + +v.slice(3)) / 5) * 5 % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
   const plusH = (t, h) => { const m = (+t.slice(0, 2) * 60 + +t.slice(3) + h * 60) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+  // 달력 색: 시간대마다 고정, 1회성(소진·새 팩)은 빨강, 나머지 단독 복용은 약국 초록
+  const DOT = { m: '#F2994A', l: '#0CAB60', e: '#2F80ED', b: '#9B51E0', z: '#EB5757', np: '#EB5757' };
+  const dotOf = code => DOT[code] || '#0CAB60';
 
   function rows() {
     const tIn = k => `<input type="time" step="300" data-t="${k}" value="${T[k]}">`;
@@ -299,10 +327,7 @@
       }
     }
     // 마지막 회차와 소진 알림
-    const lastOf = it => it.rule === 'X' || it.n === 1 ? it.first
-      : it.rule === 'M1' ? addMonths(it.first, it.n - 1)
-      : it.rule[0] === 'D' ? at(it.first, (it.n - 1) * +it.rule[1], it.t)
-      : (() => { let c = 0, d = new Date(it.first); for (;;) { if (W[wk(d)] === '1' && ++c === it.n) return d; d = at(d, 1, it.t); } })();
+    const lastOf = it => { const o = occOf(it); return o[o.length - 1]; };   // 매월 29~31일 시작도 카카오와 같게
     let last = null, lastName = '';
     for (const it of items) if (it.code !== 'np') { const l = lastOf(it); if (!last || l > last) { last = l; lastName = it.name; } }
     // 약 소진 알림: 첫 알림~마지막 복용이 7일 이상일 때만 (예: 3일에 1번은 3회 이상). 마지막 복용일 2일 전(날짜 기준) 오전 10시
@@ -317,13 +342,63 @@
     return { items, last, lastName, tookLabel, err, zAt };
   }
 
+  // 알림이 울리는 모든 시각 (카카오·ics에 보내는 반복 규칙과 같은 계산. 매월은 그 날짜가 없는 달을 건너뜀)
+  function occOf(it) {
+    const out = [it.first];
+    if (it.rule === 'X' || it.n < 2) return out;
+    if (it.rule[0] === 'D') { for (let k = 1; k < it.n; k++) out.push(at(it.first, k * +it.rule[1], it.t)); }
+    else if (it.rule === 'M1') {
+      for (let m = 1; out.length < it.n && m < 400; m++) {
+        const d = addMonths(it.first, m); if (d.getDate() === it.first.getDate()) out.push(d);
+      }
+    } else {
+      for (let d = at(it.first, 1, it.t); out.length < it.n; d = at(d, 1, it.t)) if (it.rule[1 + wk(d)] === '1') out.push(d);
+    }
+    return out;
+  }
+  // 요약 상자: 기간 + 범례 + 첫 알림이 있는 주 + 펼치는 전체 달력 (알림 있는 달만, 옆으로 넘김)
+  function calHtml(items, openAll) {
+    const marks = new Map();                      // 'YYYY-MM-DD' → [{w, c}]
+    let first = null, last = null;
+    for (const it of items) for (const w of occOf(it)) {
+      const k = isoDate(w); if (!marks.has(k)) marks.set(k, []); marks.get(k).push({ w, c: dotOf(it.code) });
+      if (!first || w < first) first = w; if (!last || w > last) last = w;
+    }
+    marks.forEach(v => v.sort((a, b) => a.w - b.w));
+    const tk = isoDate(new Date()), WH = [...DAYNAME].map((w, i) => `<span class="w${i ? '' : ' s'}">${w}</span>`).join('');
+    const cell = d => { const k = isoDate(d), cs = marks.get(k) || [];
+      const cls = [d.getDay() === 0 ? 's' : '', k === tk ? 'td' : '', cs.length ? 'on' : ''].filter(Boolean).join(' ');
+      return `<span${cls ? ` class="${cls}"` : ''}><b>${d.getDate()}</b><em>${cs.slice(0, 6).map(x => `<i style="background:${x.c}"></i>`).join('')}</em></span>`; };
+    const ws = at(first, -first.getDay(), '00:00');
+    let strip = WH; for (let i = 0; i < 7; i++) strip += cell(at(ws, i, '00:00'));
+    const yms = [...new Set([...marks.keys()].sort().map(k => k.slice(0, 7)))];
+    const months = yms.map((ym, i) => {
+      const f = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1), dim = new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate();
+      let c = WH; for (let j = 0; j < f.getDay(); j++) c += '<span></span>';
+      for (let d = 1; d <= dim; d++) c += cell(new Date(f.getFullYear(), f.getMonth(), d));
+      return `<section class="m"><div class="mh"><b>${f.getFullYear()}년 ${f.getMonth() + 1}월</b>${yms.length > 1 ? `<span>${i + 1} / ${yms.length}${i < yms.length - 1 ? ' ›' : ''}</span>` : ''}</div><div class="g">${c}</div></section>`;
+    }).join('');
+    // 범례: 같은 코드(8시간마다 1~3회차, 주기 복용 팩들, 알림 1·2)는 한 칸으로
+    const groups = [];
+    for (const it of items) {
+      const label = it.code === 'x' ? '알림' : it.code === 'c' ? NAME.c : it.code === 'h8' || it.code === 'h12' ? NAME[it.code] : it.name;
+      let g = groups.find(x => x.code === it.code); if (!g) groups.push(g = { code: it.code, label, ts: [] });
+      const tx = it.code === 'x' ? `${md(it.first)} ${fmtT(hm(it.first))}` : it.rule === 'X' ? md(it.first)
+        : DAILY.includes(it.code) ? fmtT(it.t).replace(/^오[전후] /, '') : fmtT(it.t);
+      if (!g.ts.includes(tx)) g.ts.push(tx);
+    }
+    const lg = groups.map(g => `<span><i style="background:${dotOf(g.code)}"></i>${g.label} ${g.ts.join(' · ')}</span>`).join('');
+    const head = isoDate(first) === isoDate(last) ? md(first) : `${md(first)} ~ ${md(last)}`;
+    return `<div class="st"><b>${head}</b><div class="lg">${lg}</div></div><div class="g">${strip}</div>`
+      + `<details${openAll ? ' open' : ''}><summary>달력 전체 보기</summary><div class="pcal">${months}</div>${yms.length > 1 ? '<p class="hint">옆으로 밀면 다음 달이 보여요</p>' : ''}</details>`;
+  }
+
   function rruleOf(it) {
     if (it.rule === 'X' || it.n < 2) return '';
     if (it.rule[0] === 'D') return `FREQ=DAILY;INTERVAL=${it.rule[1]};COUNT=${it.n}`;
     if (it.rule === 'M1') return `FREQ=MONTHLY;COUNT=${it.n}`;
     return `FREQ=WEEKLY;BYDAY=${['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].filter((_, i) => it.rule[1 + i] === '1').join(',')};COUNT=${it.n}`;
   }
-  const ruleText = it => it.rule === 'X' || IV[it.code] ? '' : it.rule === 'M1' ? '매월 ' : it.rule[0] === 'W' ? '' : it.rule === 'D1' ? '' : it.rule === 'D7' ? '매주 ' : `${it.rule[1]}일마다 `;
   // 알림 이름(선택): 한글·영문·숫자·공백·( ) - · 만, 10자 이내 (Worker도 같은 규칙으로 검사)
   const aname = () => ($('aname').value || '').normalize('NFC').replace(/[^가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9 ()·\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 10);
   const titleOf = it => { const n = aname();
@@ -334,7 +409,7 @@
   function buildCore() {
     const a1 = $('add'), ak = $('kakao');
     const hide = msg => {
-      $('sum').style.display = msg ? '' : 'none'; $('sum').textContent = msg || '';
+      $('sum').style.display = msg ? '' : 'none'; $('sum').classList.remove('cal2'); $('sum').textContent = msg || '';
       ak.classList.add('off'); $('cal').style.display = 'none'; $('help').style.display = 'none';
     };
     if (!q.get('p')) {        // QR 없이 들어온 경우: 서비스 소개 + 예시
@@ -368,10 +443,9 @@
     $('cal').style.display = ''; $('help').style.display = '';
 
     $('sum').style.display = '';
-    $('sum').innerHTML = R.items.map(it => it.rule === 'X'
-        ? `${it.name} · ${md(it.first)} ${fmtT(hm(it.first))}`
-        : `${it.name} ${fmtT(it.t)} · ${md(it.first)}부터 ${ruleText(it)}${it.n}회`).join('<br>')
-      + (R.last && kind !== 'x' ? `<br><span style="font-weight:400">마지막 복용: ${md(R.last)} ${R.lastName}</span>` : '');
+    const wasOpen = !!$('sum').querySelector('details[open]');   // 시각을 바꿔 다시 그려도 펼친 상태 유지
+    $('sum').classList.add('cal2');
+    $('sum').innerHTML = calHtml(R.items, wasOpen);
 
     // 카카오톡: 항목마다 코드.첫알림(YYYYMMDDHHmm).규칙.횟수 → Worker가 카카오 동의 후 등록
     const kp = R.items.map(it => `${it.code}.${ymd(it.first)}${pad(it.first.getHours())}${pad(it.first.getMinutes())}.${it.rule}.${it.n}`).join('~');
@@ -423,7 +497,8 @@
     $('dock').classList.toggle('show', ready && !kakaoSeen);
   }
   if ('IntersectionObserver' in window) {
-    new IntersectionObserver(es => { kakaoSeen = es[0].isIntersecting || es[0].boundingClientRect.top < 0; dockSync(); }).observe($('kakao'));
+    // 버튼이 대부분(90%) 보여야 '보임'으로 침 — 화면 아래에 몇 px만 걸쳐 있을 때도 막대를 띄움
+    new IntersectionObserver(es => { kakaoSeen = es[0].intersectionRatio >= 0.9 || es[0].boundingClientRect.top < 0; dockSync(); }, { threshold: [0, 0.9, 1] }).observe($('kakao'));
   }
   $('dock-c').onclick = e => { e.preventDefault(); $('cal').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
 
