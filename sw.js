@@ -8,7 +8,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', e => e.waitUntil(onPush()));
 
 const ICON = 'favicon-192.png';
-const EARLY = 6 * 60e3, LATE = 45 * 60e3;          // 예정 6분 전 ~ 45분 뒤 사이의 알림을 지금 것으로 봄
+const EARLY = 60e3, LATE = 45 * 60e3;          // 예정 1분 전 ~ 45분 뒤 사이의 알림을 지금 것으로 봄 (서버가 1분마다 발송)
 
 async function onPush() {
   const now = Date.now(), dose = [], once = [];

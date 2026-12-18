@@ -11,6 +11,6 @@
 | `common.js` / `common.css` | QR 값 읽기, 알림 계획, 달력, 첫 화면·시트·목록 |
 | `privacy.html` | 개인정보처리방침 |
 
-발송 서버: Cloudflare Worker `pill-alarm` (D1 + 5분 Cron). 코드는 프로젝트 문서 `claude/med-alarm-worker.js`.
+발송 서버: Cloudflare Worker `pill-alarm` (D1 + 1분 Cron). 코드는 프로젝트 문서 `claude/med-alarm-worker.js`.
 
 QR 값 형식은 `common.js` 맨 위 주석 참고 (예: `#p=m,e&d=7`).

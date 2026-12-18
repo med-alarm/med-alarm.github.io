@@ -37,7 +37,8 @@ var MA = (function () {
   const fmtT = t => `${apOf(t)} ${hmOf(t)}`;
   // 날짜: 이번 달이면 '22일(화)', 다른 달이면 '1월 3일(토)'
   const dayK = (d, full) => `${full || d.getMonth() !== new Date().getMonth() || d.getFullYear() !== new Date().getFullYear() ? `${d.getMonth() + 1}월 ` : ''}${d.getDate()}일(${DOW[d.getDay()]})`;
-  const r5 = v => { const m = Math.round((+v.slice(0, 2) * 60 + +v.slice(3)) / 5) * 5 % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+  // 시각은 1분 단위 (서버가 1분마다 발송)
+  const r5 = v => { const m = (+v.slice(0, 2) * 60 + +v.slice(3)) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
   const plusH = (t, h) => { const m = (+t.slice(0, 2) * 60 + +t.slice(3) + h * 60) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
 
   // ---- QR 값 읽기 (# 뒤: 서버로 전송되지 않음. 다른 브라우저로 넘길 때는 ? 로 올 수도 있음) ----
@@ -247,7 +248,7 @@ var MA = (function () {
     return `<label class="${cls}" aria-label="시간 바꾸기, 지금 ${fmtT(t)}">`
       + `<span class="v">${size === 'small' ? '' : CLOCK}<span class="t"><span class="ap">${apOf(t)}</span><span class="hm">${hmOf(t)}</span></span></span>`
       + `<span class="chg">${size === 'small' ? '' : '바꾸기'}${CHEV}</span>`
-      + `<input type="time" step="300" data-t="${key}" value="${t}"></label>`;
+      + `<input type="time" step="60" data-t="${key}" value="${t}"></label>`;
   }
   function dbox(key, v, min, max) {
     const d = new Date(v + 'T00:00');
