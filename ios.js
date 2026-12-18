@@ -42,6 +42,8 @@
     location.href = icsUrl;
   }
 
+  const addLabel = R => R.items.length > 1 ? '[모두 추가]' : '[캘린더에 추가]';
+
   function submit(S, R, name) {
     if (!IOS) throw new Error('아이폰에서만 캘린더에 등록할 수 있어요.');
     // Safari가 아닌 곳: 바꾼 값을 싣고 Safari로 (카카오톡은 외부 브라우저 열기, 나머지는 x-safari-https)
@@ -60,7 +62,7 @@
   function showDone(R) {
     const first = R.items.reduce((a, it) => !a || it.first < a ? it.first : a, null);
     const sec = first ? Math.floor((first.getTime() - Date.UTC(2001, 0, 1)) / 1000) : 0;   // 캘린더 앱의 날짜 기준(2001-01-01)
-    $('v-done').innerHTML = `<div class="donehead"><span class="ok">${icons.OK}</span><h1>캘린더로 일정을 전달했어요</h1><span>[모두 추가]를 눌렀다면 약 드실 시간마다 알려드려요.</span></div>
+    $('v-done').innerHTML = `<div class="donehead"><span class="ok">${icons.OK}</span><h1>캘린더로 일정을 전달했어요</h1><span>${addLabel(R)}를 눌렀다면 약 드실 시간마다 알려드려요.</span></div>
       <div class="sec"><span class="cap">전달한 일정${R.items.filter(it => MA.DAILY.includes(it.code)).length === 4 ? ' · ' + esc(MA.subline(S, R)) : ''}</span>${MA.listHtml(R.items)}
         ${R.items.filter(it => MA.DAILY.includes(it.code)).length === 4 ? '' : `<span style="font-size:16px;color:#333333">${esc(MA.subline(S, R))}</span>`}</div>
       <div class="info"><b class="t">알림을 바꾸거나 지우려면</b>
@@ -81,7 +83,9 @@
       method: icons.CALI.replace('width="22" height="22"', 'width="18" height="18"').replace('currentColor', '#333333') + '아이폰 캘린더에 등록돼요',
       otherText: '갤럭시 등 다른 휴대폰을 쓰시나요?', otherHref: MA.carry(S, 'android.html'),
       priv: '개인정보 보호를 위해 알림 이름과 일정은 이 휴대폰 캘린더에만 저장해요. 약국 서버로 보내지 않아요.',
-      hint: '다음 화면에서 <em>[모두 추가]</em>를 눌러 주세요. 그래야 알림이 와요.',
+      hint: '다음 화면에서 <em id="ios-add">[모두 추가]</em>를 눌러 주세요. 그래야 알림이 와요.',
+      // 일정이 1개면 아이폰 버튼이 [캘린더에 추가], 여러 개면 [모두 추가]
+      onMain: (S, R) => { $('ios-add').textContent = addLabel(R); return true; },
       banner: S.go === 'ics' && SAFARI ? 'Safari로 열었어요' : '', ring: S.go === 'ics' && SAFARI,
       onSubmit: submit,
     });
