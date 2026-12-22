@@ -47,6 +47,7 @@
   function submit(S, R, name) {
     if (!IOS) throw new Error('아이폰에서만 캘린더에 등록할 수 있어요.');
     // Safari가 아닌 곳: 바꾼 값을 싣고 Safari로 (카카오톡은 외부 브라우저 열기, 나머지는 x-safari-https)
+    if (KAKAO || !SAFARI) MA.stat('handoff');
     if (KAKAO) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(MA.carry(S, 'ios.html', { go: 'ics' })); return; }
     if (!SAFARI) {
       location.href = MA.carry(S, 'ios.html', { go: 'ics' }).replace(/^https:\/\//, 'x-safari-https://');
@@ -72,8 +73,9 @@
       <div class="actions"><a class="btn mid" href="calshow:${sec}">${icons.CALI.replace('currentColor', '#FFFFFF')}캘린더에서 확인하기</a>
         <button type="button" class="btn2" id="dn-again">캘린더에 안 들어갔나요? 다시 등록하기</button>
         <p class="gray" style="margin-top:-4px">이미 들어갔다면 일정이 두 번 등록될 수 있어요.</p></div>${MA.FOOT(false)}`;
-    $('dn-again').onclick = () => { if (last) openIcs(last.R, last.name); };
+    $('dn-again').onclick = () => { if (last) { MA.stat('again'); openIcs(last.R, last.name); } };
     MA.show('v-done');
+    MA.stat('done');
   }
 
   if (!S.has) MA.notice('약 봉투의 QR을<br>찍어 주세요', '약국에서 받은 약 봉투의 QR을 휴대폰 카메라로 찍으면 복약 알림을 받을 수 있어요.');
@@ -89,6 +91,7 @@
       banner: S.go === 'ics' && SAFARI ? 'Safari로 열었어요' : '', ring: S.go === 'ics' && SAFARI,
       onSubmit: submit,
     });
+    MA.stat('view');
   }
   window.addEventListener('hashchange', () => location.reload());
 })();

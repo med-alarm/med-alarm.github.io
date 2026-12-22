@@ -17,6 +17,7 @@
 
   // ---------- 다른 브라우저로 넘기기 ----------
   function handoff() {
+    MA.stat('handoff');
     if (KAKAO) location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(MA.carry(S, 'android.html', { go: 'push' }));
     else {
       // intent 주소는 # 를 넘기지 못해서 ? 로 (알림 이름은 싣지 않음 — 아직 입력 전)
@@ -35,6 +36,7 @@
         <p class="gray">Chrome이나 삼성 인터넷으로 열려요.</p></div>${MA.FOOT(false)}`;
     $('ia-go').onclick = handoff;
     MA.show('v-inapp');
+    MA.stat('inapp');
   }
 
   // ---------- 알림이 막힌 경우 ----------
@@ -57,6 +59,7 @@
     };
     $('bl-back').onclick = () => MA.show('v-main');
     MA.show('v-blocked');
+    MA.stat('blocked');
   }
 
   // ---------- 등록 ----------
@@ -80,12 +83,14 @@
     const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
     if (perm === 'denied') { main.close(); return showBlocked(); }
     if (perm !== 'granted') throw new Error('[허용]을 눌러야 알림이 와요. 다시 눌러 주세요.');
-    const { sub } = await subscribe();
+    let sub;
+    try { sub = (await subscribe()).sub; } catch (e) { MA.stat('fail'); throw e; }
     const now = Date.now(), title = name || '복약 알림';
     const alarms = MA.alarmsOf(R.items).filter(a => a.at > now).map(a => ({ at: a.at, kind: a.kind, title, body: MA.bodyOf(a), tm: MA.fmtT(MA.hm(new Date(a.at))) }));
     if (!alarms.length) throw new Error('남은 복용 알림이 없어요.');
     const rid = rnd();
-    await post('/push/add', { ep: sub.endpoint, rid, at: [...new Set(alarms.map(a => Math.floor(a.at / 60e3)))] });
+    try { await post('/push/add', { ep: sub.endpoint, rid, at: [...new Set(alarms.map(a => Math.floor(a.at / 60e3)))] }); }
+    catch (e) { MA.stat('fail'); throw e; }
     if (replaceRid) { await post('/push/cancel', { ep: sub.endpoint, rid: replaceRid }).catch(() => {}); await DB.del(replaceRid); replaceRid = ''; }
     const reg = { rid, key: S.key, name, title: MA.headline(S), sub: MA.subline(S, R), T: S.T, DT: S.DT, z: S.z,
       items: R.items.map(it => Object.assign({}, it, { first: it.first.getTime() })), alarms, created: now };
@@ -105,8 +110,10 @@
         <p class="gray">지금 알림이 오는지 확인해 보세요.<br>알림은 몇 분 늦게 올 수 있어요.</p></div>${MA.FOOT(false)}`;
     $('dn-test').onclick = testNotice;
     MA.show('v-done');
+    MA.stat('done');
   }
   async function testNotice() {
+    MA.stat('test');
     try {
       const reg = await navigator.serviceWorker.ready;
       await reg.showNotification('복약 알림', { body: '알림이 잘 와요. 약 드실 시간에 이렇게 알려드려요.', tag: 'test', icon: 'favicon-192.png', badge: 'favicon-192.png' });
@@ -152,6 +159,7 @@
           const sub = reg && await reg.pushManager.getSubscription();
           if (sub) await post('/push/cancel', { ep: sub.endpoint, rid: r.rid });
           await DB.del(r.rid);
+          MA.stat('off');
           MA.toast('알림을 껐어요.');
           const rest = await regsNow(S.ok && location.hash !== '#manage' ? S.key : null);
           if (rest.length) showManage(rest); else { startMain(); MA.show('v-main'); }
@@ -159,12 +167,14 @@
       };
     });
     MA.show('v-manage');
+    MA.stat('manage');
   }
   // 시간 바꾸기: 저장된 값으로 첫 화면을 다시 열고, 다시 등록하면 이전 알림은 지움
   function editReg(r) {
     S = MA.read(r.key);
     Object.assign(S.T, r.T); Object.assign(S.DT, r.DT); S.z = r.z; S.name = r.name || ''; S.took = false;
     replaceRid = r.rid;
+    MA.stat('edit');
     startMain(true);
     MA.show('v-main');
   }
@@ -187,6 +197,7 @@
     });
     // 시간을 바꾸는 중에는 '방금 약을 먹었어요'를 감춤 (이미 진행 중인 일정)
     if (editing) $('m-took').hidden = true;
+    else MA.stat('view');
   }
 
   async function start() {

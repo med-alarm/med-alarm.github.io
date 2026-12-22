@@ -383,10 +383,12 @@ var MA = (function () {
     document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
     $('m-go').onclick = () => {
       if (cfg.onMain && cfg.onMain(S, R) === false) return;
+      stat('sheet');
       sheet.classList.add('on');
     };
     $('sh-ok').onclick = async () => {
       S.name = cleanName(nameEl.value);
+      stat('submit');
       const b = $('sh-ok'); b.disabled = true;
       try { await cfg.onSubmit(S, plan(S), S.name); }
       catch (e) { $('sh-err').textContent = (e && e.message) || '잠시 후 다시 시도해 주세요.'; $('sh-err').hidden = false; }
@@ -413,6 +415,13 @@ var MA = (function () {
     const base = location.origin + location.pathname.replace(/[^/]*$/, '') + (page || '');
     return base + (useQuery ? '?' : '#') + h.toString();
   }
+  // 이용 횟수: 날짜·화면·이벤트별 합계 +1만 (쿠키·기기 정보 없음)
+  function stat(e) {
+    try {
+      const p = /ios\.html$/.test(location.pathname) ? 'ios' : /android\.html$/.test(location.pathname) ? 'android' : 'pc';
+      navigator.sendBeacon('https://pill-alarm.alarming.workers.dev/stat', new Blob([JSON.stringify({ p, e })], { type: 'text/plain' }));
+    } catch (x) { /* 집계 실패는 무시 */ }
+  }
   function show(id) { document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id)); window.scrollTo(0, 0); }
   function toast(msg) {
     let t = $('toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
@@ -423,6 +432,6 @@ var MA = (function () {
     $('v-main').innerHTML = `<div class="center"><h1>${title}</h1><p>${text}</p></div>${FOOT(false)}`;
   }
 
-  return { NAME, DAILY, read, plan, occOf, alarmsOf, bodyOf, headline, subline, firstDose, listHtml, mountMain, carry, show, toast, notice,
+  return { NAME, DAILY, stat, read, plan, occOf, alarmsOf, bodyOf, headline, subline, firstDose, listHtml, mountMain, carry, show, toast, notice,
     FOOT, esc, fmtT, hm, dayK, isoDate, today0, cleanName, dotOf, icons: { BELL, OK, CALI, CLOCK, CHEV, DOWNI } };
 })();
