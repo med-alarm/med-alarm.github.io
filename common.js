@@ -27,9 +27,12 @@ var MA = (function () {
   // 자기전 시각이 자정을 넘기면(0~4시) 전날 밤 복용으로 침 → 날짜를 하루 뒤로
   const night = (code, hhmm) => code === 'b' && +hhmm.slice(0, 2) < 5 ? 1 : 0;
   const at = (d0, add, hhmm) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + add, +hhmm.slice(0, 2), +hhmm.slice(3));
-  // k달 뒤 같은 날. 그 날이 없는 달(2월 30일 등)은 그달 말일로 (1월 31일 → 2월 28일, 3월 31일 …)
-  const addMonths = (d, k, dom) => { const y = d.getFullYear(), m = d.getMonth() + k, last = new Date(y, m + 1, 0).getDate();
-    return new Date(y, m, Math.min(dom || d.getDate(), last), d.getHours(), d.getMinutes()); };
+  // offset달 뒤 기준일(anchorDay). 그 날이 없는 달은 그달 말일 (1월 31일 → 2월 28일 → 3월 31일)
+  function monthlyDate(start, offset, anchorDay) {
+    const month = start.getMonth() + offset;
+    const lastDay = new Date(start.getFullYear(), month + 1, 0).getDate();
+    return new Date(start.getFullYear(), month, Math.min(anchorDay, lastDay), start.getHours(), start.getMinutes());
+  }
   const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const wk = d => (d.getDay() + 6) % 7;                      // 월=0 … 일=6
@@ -170,10 +173,10 @@ var MA = (function () {
       if (took) { total -= 1; first = at(today, iv, t); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
       if (total > 0) items.push({ code: kind, name: NAME[kind], first, rule: 'D' + iv, n: total, t });
     } else if (kind === 'mo') {
-      const t = T.mo; let total = D, first;
-      if (took) { total -= 1; first = addMonths(at(today, 0, t), 1); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
-      // dom: 기준 날짜(1월 31일에 먹었으면 31). 2월 28일 다음은 3월 31일
-      if (total > 0) items.push({ code: 'mo', name: NAME.mo, first, rule: 'M1', n: total, t, dom: took ? today.getDate() : first.getDate() });
+      const t = T.mo;
+      const base = took || at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
+      const offset = took ? 1 : 0, count = D - offset, anchorDay = base.getDate();
+      if (count > 0) items.push({ code: 'mo', name: NAME.mo, first: monthlyDate(base, offset, anchorDay), rule: 'M1', anchorDay, n: count, t });
     } else if (kind === 'wd') {
       const t = T.wd, occ = [];
       for (let d = 0; d < D; d++) { const w = at(today, d, t); if (S.W[wk(w)] === '1') occ.push(w); }
@@ -218,7 +221,12 @@ var MA = (function () {
     if (it.rule === 'X' || it.n < 2) return out;
     if (it.rule[0] === 'D') { for (let k = 1; k < it.n; k++) out.push(at(it.first, k * +it.rule.slice(1), hm(it.first))); }
     else if (it.rule === 'M1') {
-      for (let m = 1; out.length < it.n; m++) out.push(addMonths(it.first, m, it.dom));   // 매달 1번, 없는 날은 말일
+      const anchor = it.anchorDay || it.first.getDate();
+      for (let month = 1; out.length < it.n; month++) {
+        const date = monthlyDate(it.first, month, anchor);
+        // 기준일이 없는(이전 버전에서 등록된) 일정은 이미 예약된 날짜를 유지
+        if (it.anchorDay || date.getDate() === anchor) out.push(date);
+      }
     } else {
       for (let d = at(it.first, 1, hm(it.first)); out.length < it.n; d = at(d, 1, hm(it.first))) if (it.rule[1 + wk(d)] === '1') out.push(d);
     }
@@ -390,24 +398,25 @@ var MA = (function () {
         <button type="button" class="tg" id="m-took" aria-pressed="false"><span class="bx">${CHECK}</span><span class="tx"><b>방금 약을 먹었어요</b><span id="m-took-s"></span></span></button>
         <button type="button" class="tg" id="m-z" aria-pressed="false"><span class="bx">${CHECK}</span><span class="tx"><b>약 떨어지기 전에 알려주세요</b><span id="m-z-s"></span></span></button>
       </div>
-      <p class="err" id="m-err" hidden style="margin:14px 24px 0"></p>
+      <p class="err" id="m-err" role="alert" hidden style="margin:14px 24px 0"></p>
       <div class="spacer"></div>
       ${FOOT(true, cfg.otherText, cfg.otherHref)}
       <div class="dockpad"></div>
       <div class="dock" id="m-dock"><div><span class="method">${cfg.method}</span>
         <button type="button" class="btn${cfg.ring ? ' ring' : ''}" id="m-go">${BELL()}복약 알림 받기</button></div></div>
       <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t"><div class="dim" data-close></div><div class="box">
-        <span class="grab"></span>
-        <div><h2 id="sh-t">알림 이름을 붙일까요?</h2><span class="lead">약이 여러 개면 구분하기 좋아요. 비워 두셔도 돼요.</span></div>
+        <div class="sheet-body">
+        <div><h2 id="sh-t" tabindex="-1">알림 이름을 붙일까요?</h2><span class="lead">약이 여러 개면 구분하기 좋아요. 비워 두셔도 돼요.</span></div>
         <label>알림 이름 (선택)<input type="text" id="sh-name" maxlength="10" placeholder="예) 감기약, 피부과약" autocomplete="off" enterkeyhint="done"></label>
         <div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:14px;font-weight:700;color:#555555">이렇게 알려드려요</span>
           <div class="pv"><span class="ic">${BELL('#FFFFFF', 22)}</span><span><b id="sh-pt"></b><span id="sh-pb"></span></span></div></div>
         <div class="priv">${LOCK}<span><b>약국은 알림 이름을 볼 수 없어요</b><span>${cfg.priv}</span></span></div>
         <div class="hintbox">${cfg.hint}</div>
-        <p class="err" id="sh-err" hidden></p>
+      </div><div class="sheet-bottom">
+        <p class="err" id="sh-err" role="alert" hidden></p>
         <button type="button" class="btn" id="sh-ok">알림 받기</button>
         <button type="button" class="link" style="text-decoration:none;color:#444444" data-close>닫기</button>
-      </div></div>`;
+      </div></div></div>`;
     const sheet = $('sheet'), nameEl = $('sh-name');
     nameEl.value = S.name;
 
@@ -444,24 +453,49 @@ var MA = (function () {
     $('m-took').onclick = () => { S.took = !S.took; render(); };
     $('m-z').onclick = () => { S.z = !S.z; render(); };
     nameEl.oninput = () => { S.name = cleanName(nameEl.value); $('sh-pt').textContent = S.name || '복약 알림'; };
-    const close = () => { sheet.classList.remove('on'); $('sh-err').hidden = true; };
+    // 시트를 열면 뒤 화면은 비활성, 포커스는 시트 안에서만
+    const openSheet = () => {
+      for (const el of root.children) if (el !== sheet) el.inert = true;
+      sheet.classList.add('on');
+      sheet.querySelector('.sheet-body').scrollTop = 0;
+      $('sh-t').focus({ preventScroll: true });
+    };
+    const close = () => {
+      sheet.classList.remove('on');
+      for (const el of root.children) el.inert = false;
+      $('sh-err').hidden = true;
+      if (root.classList.contains('on')) $('m-go').focus({ preventScroll: true });
+    };
     sheet.querySelectorAll('[data-close]').forEach(el => el.onclick = close);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+    sheet.onkeydown = e => {
+      if (e.key === 'Escape') close();
+      if (e.key !== 'Tab') return;
+      const first = nameEl, last = sheet.querySelector('button[data-close]');
+      if (e.shiftKey && [first, $('sh-t')].includes(e.target)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); }
+    };
     $('m-go').onclick = () => {
       if (cfg.onMain && cfg.onMain(S, R) === false) return;
       stat('sheet');
-      sheet.classList.add('on');
+      openSheet();
     };
     $('sh-ok').onclick = async () => {
       S.name = cleanName(nameEl.value);
       stat('submit');
       const b = $('sh-ok'); b.disabled = true;
-      try { await cfg.onSubmit(S, plan(S), S.name); }
+      try {
+        // 시트를 연 사이 시각이 지나 일정이 바뀌었으면 다시 확인
+        const next = plan(S);
+        if (next.err || !next.items.length || JSON.stringify(alarmsOf(next.items)) !== JSON.stringify(alarmsOf(R.items))) {
+          close(); render(); toast('일정이 바뀌었어요. 첫 알림을 다시 확인해 주세요.'); return;
+        }
+        await cfg.onSubmit(S, next, S.name);
+      }
       catch (e) { $('sh-err').textContent = (e && e.message) || '잠시 후 다시 시도해 주세요.'; $('sh-err').hidden = false; }
       finally { b.disabled = false; }
     };
     render();
-    return { render, close, openSheet: () => sheet.classList.add('on') };
+    return { render, close, openSheet };
   }
 
   // 하단: 문의·개인정보처리방침 (+ 다른 휴대폰 링크)

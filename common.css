@@ -179,3 +179,28 @@ a { color:#333333; }
 .qr svg { display:block; width:220px; height:220px; }
 .toast { position:fixed; left:50%; bottom:170px; transform:translateX(-50%); background:#222222; color:#FFFFFF; padding:10px 16px; border-radius:12px; font-size:15px; z-index:30; display:none; max-width:90%; text-align:center; }
 .toast.on { display:block; }
+
+/* 등록 확인 창은 내용만 스크롤하고 확인·닫기는 항상 표시 */
+.sheet .box { max-height:94dvh; padding:0; gap:0; overflow:hidden; overscroll-behavior:contain; }
+.sheet-body { flex:1 1 auto; overflow:auto; min-height:0; padding:20px; display:flex; flex-direction:column; gap:14px; overflow-wrap:anywhere; }
+.sheet-body > * { flex:none; }
+.sheet-body label, .sheet-body .hintbox { font-size:17px; }
+.sheet-body input { min-width:0; width:100%; }
+.sheet-bottom { flex:none; background:white; border-top:1px solid #dce5df; padding:10px 20px calc(4px + env(safe-area-inset-bottom)); }
+.sheet-bottom .btn { height:auto; min-height:56px; padding:8px; font-size:21px; }
+.sheet-bottom .link { min-height:44px; }
+.sheet-bottom .err { padding-bottom:8px; }
+button:focus-visible, a:focus-visible { outline:3px solid #1553ad; outline-offset:2px; }
+@media(max-width:360px) {
+  .tgrid { padding-inline:14px; }
+  .tb.small { padding-inline:5px; }
+  .tb.small .chg { display:none; }
+  .trow { flex-wrap:wrap; }
+  .sheet-body { padding:16px; }
+}
+@media(max-height:420px) {
+  .sheet .box { max-height:100dvh; }
+  .sheet-body { overflow:visible; flex:none; }
+  .dock { position:static; }
+  .dockpad { display:none; }
+}
