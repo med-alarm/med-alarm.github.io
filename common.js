@@ -79,9 +79,70 @@ var MA = (function () {
   // ---- 알림 계획: 항목 = {code, name, first, rule(D1~D7 | W1010100 | M1 | X), n, t} ----
   //  - 등록하는 지금 이후 가장 가까운 복용 시간부터 (지난 시간은 건너뜀)
   //  - '방금 약을 먹었어요': 지금과 가장 가까운 오늘 복용분을 먹은 것으로 보고 1회 빼고 그 다음부터
-  //  - S.left(시간 바꾸기): 처방 전체가 아니라 남은 복용 횟수만큼만 다시 잡음 (이미 먹은 분량을 다시 넣지 않음)
+  // 시간 변경은 남은 실제 알림에만 적용한다. 원래 복용 기간을 다시 시작하지 않는다.
+  function remainingPlan(S, now) {
+    const items = [], pending = new Map(), active = new Set();
+    let err = '', last = null, zAt = null;
+    for (const a of S.edit.alarms) {
+      if (a.shown || a.at <= now) continue;
+      const key = a.kind + ':' + a.at;
+      pending.set(key, (pending.get(key) || 0) + 1);
+    }
+    for (const raw of S.edit.items) {
+      const it = { ...raw, first: new Date(raw.first) };
+      const kind = ['np', 'z'].includes(it.code) ? it.code : 'dose';
+      const slot = it.code === 'x' ? (it.slot || (it.name === '알림 2' ? 'x2' : 'x1'))
+        : it.code === 'np' ? 'c' : it.code;
+      const interval = slot === 'h8' ? 8 : slot === 'h12' ? 12 : 0;
+      const t = slot === 'z' ? it.t : interval ? plusH(S.T[slot], interval * (it.idx - 1)) : S.T[slot];
+      let run;
+      for (const w of occOf(it)) {
+        const key = kind + ':' + w.getTime();
+        if (!pending.get(key)) { run = null; continue; }
+        pending.set(key, pending.get(key) - 1);
+        active.add(slot);
+        let changed;
+        if (interval) {
+          // 8·12시간마다: 바뀐 만큼 모든 알림을 같이 옮김 (간격 유지, 자정을 넘겨도 됨)
+          const mm = v => +v.slice(0, 2) * 60 + +v.slice(3);
+          let dm = (mm(t) - mm(it.t)) % 1440; if (dm > 720) dm -= 1440; if (dm <= -720) dm += 1440;
+          changed = new Date(w.getTime() + dm * 60e3);
+        } else if (it.code === 'x') changed = new Date(S.DT[slot] + 'T' + t);
+        else {
+          // 자기전 0~4시는 전날 밤 복용: 원래 날짜에서 밤 보정을 빼고 새 시각 기준으로 다시 붙임
+          const base = at(w, -night(it.code, it.t), '00:00');
+          changed = at(base, night(it.code, t), t);
+        }
+        if (!(changed > now)) err = '이미 지난 시간이 있어요. 남은 알림을 모두 받을 수 있도록 시간을 늦춰 주세요.';
+        if (kind === 'dose' && (!last || last < changed)) last = changed;
+        if (slot === 'z') { zAt = changed; if (!S.z) continue; }
+        if (run) run.n++;
+        else {
+          run = { ...it, first: changed, n: 1, t, slot };
+          items.push(run);
+        }
+      }
+    }
+    if ([...pending.values()].some(Boolean)) err = '저장된 일정과 알림이 달라요. 알림 관리 화면에서 확인해 주세요.';
+    if (!['c', 'x'].includes(S.kind) && !zAt && last && S.canAddZ) {
+      const z = at(today0(last), -2, '10:00');
+      if (z > now) {
+        zAt = z;
+        if (S.z) items.push({ code:'z', name:NAME.z, first:z, rule:'X', n:1, t:'10:00' });
+      }
+    }
+    const doses = alarmsOf(items).filter(a => a.kind === 'dose');
+    if (S.kind === 'h8' || S.kind === 'h12') {
+      const step = (S.kind === 'h8' ? 8 : 12) * 3600000;
+      if (doses.some((a,i) => i && a.at - doses[i-1].at !== step))
+        err = '날짜를 유지하면서 복용 간격을 맞출 수 없어요. 다른 시각을 선택해 주세요.';
+    }
+    return { items, last, zAt, err, active, count:doses.length };
+  }
+
   function plan(S, now) {
     now = now || new Date();
+    if (S.edit) return remainingPlan(S, now);
     const today = today0(now), items = [], took = S.took, D = S.D, T = S.T, DT = S.DT, kind = S.kind;
     let err = '';
     if (kind === 'daily' || kind === 'h8' || kind === 'h12') {
@@ -92,10 +153,10 @@ var MA = (function () {
       slots.sort((a, b) => (a.nx - b.nx) || a.t.localeCompare(b.t));
       const occ = [];
       for (let d = -1; d <= D + 1; d++) for (const s of slots) occ.push({ s, day: d, when: at(today, d + s.nx, s.t) });
-      let total = S.left != null ? S.left : D * slots.length, from;
+      let total = D * slots.length, from;
       const todays = occ.filter(o => o.day === 0);
       const near = todays.reduce((a, o) => !a || Math.abs(o.when - now) < Math.abs(a.when - now) ? o : a, null);
-      if (took && near && S.left == null) { total -= 1; from = occ.indexOf(near) + 1; } else from = occ.findIndex(o => o.when > now);
+      if (took && near) { total -= 1; from = occ.indexOf(near) + 1; } else from = occ.findIndex(o => o.when > now);
       const pick = occ.slice(from, from + Math.max(0, total));
       for (const s of slots) {
         const mine = pick.filter(o => o.s === s);
@@ -103,12 +164,12 @@ var MA = (function () {
       }
     } else if (IV[kind]) {
       const iv = IV[kind], t = T[kind];
-      let total = S.left != null ? S.left : Math.ceil(D / iv), first;
-      if (took && S.left == null) { total -= 1; first = at(today, iv, t); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
+      let total = Math.ceil(D / iv), first;
+      if (took) { total -= 1; first = at(today, iv, t); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
       if (total > 0) items.push({ code: kind, name: NAME[kind], first, rule: 'D' + iv, n: total, t });
     } else if (kind === 'mo') {
-      const t = T.mo; let total = S.left != null ? S.left : D, first;
-      if (took && S.left == null) { total -= 1; first = addMonths(at(today, 0, t), 1); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
+      const t = T.mo; let total = D, first;
+      if (took) { total -= 1; first = addMonths(at(today, 0, t), 1); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
       if (total > 0) items.push({ code: 'mo', name: NAME.mo, first, rule: 'M1', n: total, t });
     } else if (kind === 'wd') {
       const t = T.wd, occ = [];
@@ -116,7 +177,6 @@ var MA = (function () {
       let list = occ;
       if (took && occ.length && occ[0].toDateString() === today.toDateString()) list = occ.slice(1);
       list = list.filter(w => w > now);
-      if (S.left != null) list = list.slice(0, S.left);
       if (list.length) items.push({ code: 'wd', name: '매주 ' + [...WEEK].filter((_, i) => S.W[i] === '1').join('·'), first: list[0], rule: 'W' + S.W, n: list.length, t });
     } else if (kind === 'c') {
       const [a, b] = S.C, t = T.c, s0 = new Date(DT.c + 'T00:00');
@@ -259,13 +319,13 @@ var MA = (function () {
       + `<span class="chg">바꾸기${CHEV}</span>`
       + `<input type="date" data-d="${key}" value="${v}" min="${min}" max="${max}"></label>`;
   }
-  function timesHtml(S) {
+  function timesHtml(S, active) {
     const k = S.kind, T = S.T, row = (code, label, inner) =>
       `<div class="trow"><span class="slot"><i class="dot" style="background:${dotOf(code)}"></i>${label}</span>${inner}</div>`;
     const single = (code, label, inner, note) =>
       `<div class="single"><span class="slot"><i class="dot" style="background:${dotOf(code)}"></i>${label}</span>${inner}${note ? `<span class="note">${note}</span>` : ''}</div>`;
     if (k === 'daily') {
-      const ks = S.P.slice().sort((a, b) => DAILY.indexOf(a) - DAILY.indexOf(b));
+      const ks = S.P.filter(k => !active || active.has(k)).sort((a, b) => DAILY.indexOf(a) - DAILY.indexOf(b));
       if (ks.length === 4) return `<div class="tgrid">${ks.map(c => `<div><span class="slot"><i class="dot" style="background:${dotOf(c)}"></i>${NAME[c]}</span>${tbox(c, T[c], 'small')}</div>`).join('')}</div>`;
       if (ks.length === 1) return single(ks[0], NAME[ks[0]], tbox(ks[0], T[ks[0]], 'big'));
       return `<div class="times">${ks.map(c => row(c, NAME[c], tbox(c, T[c]))).join('')}</div>`;
@@ -277,6 +337,7 @@ var MA = (function () {
     }
     if (IV[k] || k === 'mo' || k === 'wd') return single(k, '복용 시각', tbox(k, T[k], 'big'));
     if (k === 'c') {
+      if (active) return single('c', '남은 알림 시각', tbox('c', T.c, 'big'), '처음 정한 복용일과 휴약일은 유지돼요.');
       const t0 = today0();
       return `<div class="single"><span class="slot"><i class="dot" style="background:${dotOf('c')}"></i>복용 시작일</span>${dbox('c', S.DT.c, isoDate(t0), isoDate(at(t0, 60, '00:00')))}`
         + `<span class="slot" style="margin-top:6px"><i class="dot" style="background:${dotOf('c')}"></i>복용 시각</span>${tbox('c', T.c, 'big')}</div>`;
@@ -284,7 +345,7 @@ var MA = (function () {
     if (k === 'x') {
       const t0 = today0();
       let h = '';
-      for (let i = 1; i <= S.XN; i++) h += `<div class="single"><span class="slot"><i class="dot" style="background:#0CAB60"></i>${S.XN > 1 ? `알림 ${i}` : '알림'}</span>`
+      for (let i = 1; i <= S.XN; i++) if (!active || active.has('x' + i)) h += `<div class="single"><span class="slot"><i class="dot" style="background:#0CAB60"></i>${S.XN > 1 ? `알림 ${i}` : '알림'}</span>`
         + dbox('x' + i, S.DT['x' + i], isoDate(t0), isoDate(at(t0, 180, '00:00'))) + tbox('x' + i, T['x' + i], 'big') + '</div>';
       return h;
     }
@@ -349,13 +410,13 @@ var MA = (function () {
 
     function render() {
       R = plan(S);
-      $('m-h1').textContent = headline(S);
+      $('m-h1').textContent = S.edit ? (R.count ? '남은 복약 알림 ' + R.count + '회' : '남은 알림 시간 변경') : headline(S);
       $('m-sub').textContent = subline(S, R);
-      $('m-times').innerHTML = timesHtml(S);
+      $('m-times').innerHTML = timesHtml(S, R.active);
       $('m-cal').innerHTML = calHtml(R.items, calOpen);
       $('m-cal').hidden = !R.items.length;
       const fd = firstDose(R);
-      $('m-took').hidden = S.kind === 'x';
+      $('m-took').hidden = !!S.edit || S.kind === 'x';
       $('m-took').setAttribute('aria-pressed', S.took);
       $('m-took-s').textContent = fd ? `${fd.when} ${fd.label}부터 알려드려요` : '';
       $('m-z').hidden = !R.zAt;

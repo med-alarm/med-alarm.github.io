@@ -42,7 +42,7 @@
   // ---------- 알림이 막힌 경우 ----------
   function showBlocked() {
     const s1 = SAMSUNG ? '주소창의 <b>자물쇠</b> 아이콘을 눌러 주세요.' : '주소창 왼쪽 <b>아이콘</b>을 눌러 주세요.';
-    $('v-blocked').innerHTML = `<div class="alert red"><span class="ic">${BELL_OFF}</span><h1>알림이 막혀 있어요</h1><span>아래 순서대로 켜 주시면 알림이 와요.</span></div>
+    $('v-blocked').innerHTML = `<div class="alert red"><span class="ic">${BELL_OFF}</span><h1>알림이 막혀 있어요</h1><span>권한을 켠 뒤 등록을 마쳐 주세요.</span></div>
       <div class="steps">
         <div class="s"><span class="n">1</span><span>${s1}</span></div>
         <div class="addr"><i>${SAMSUNG ? LOCK_I : TUNE}</i>${esc(location.host)}</div>
@@ -54,7 +54,7 @@
       <div class="actions"><button type="button" class="btn mid" id="bl-go">${icons.BELL()}다시 확인하기</button>
         <button type="button" class="link" id="bl-back" style="text-decoration:none">처음 화면으로</button></div>${MA.FOOT(false)}`;
     $('bl-go').onclick = () => {
-      if (Notification.permission === 'granted') { MA.show('v-main'); main.openSheet(); }
+      if (Notification.permission !== 'denied') { MA.show('v-main'); main.openSheet(); $('sh-ok').focus(); }
       else MA.toast('아직 알림이 꺼져 있어요. 위 순서대로 켜 주세요.');
     };
     $('bl-back').onclick = () => MA.show('v-main');
@@ -75,26 +75,69 @@
     return { reg, sub };
   }
   async function post(path, body) {
-    const r = await fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let r;
+    try {
+      r = await fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (e) { throw new Error('연결이 끊겼어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'); }
     if (!r.ok) throw new Error('알림을 등록하지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
   async function submit(S, R, name) {
+    if (S.edit && !R.active) throw new Error('최신 화면이 필요해요. 새로고침한 뒤 다시 시도해 주세요.');
     if (Notification.permission === 'denied') { main.close(); return showBlocked(); }
     const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
     if (perm === 'denied') { main.close(); return showBlocked(); }
     if (perm !== 'granted') throw new Error('[허용]을 눌러야 알림이 와요. 다시 눌러 주세요.');
     let sub;
-    try { sub = (await subscribe()).sub; } catch (e) { MA.stat('fail'); throw e; }
+    try { sub = (await subscribe()).sub; } catch (e) {
+      MA.stat('fail');
+      if (Notification.permission === 'denied') { main.close(); return showBlocked(); }
+      throw new Error('알림에 연결하지 못했어요. 인터넷 연결과 브라우저 알림 권한을 확인해 주세요.');
+    }
+    if (replaceRid) {
+      const saved = (await DB.all()).find(r => r.rid === replaceRid);
+      if (!saved) throw new Error('이전 일정이 바뀌었어요. 화면을 새로 열어 주세요.');
+      S.edit = saved;
+      const current = MA.plan(S);
+      if (current.err || JSON.stringify(MA.alarmsOf(R.items)) !== JSON.stringify(MA.alarmsOf(current.items))) {
+        main.render();
+        throw new Error('남은 일정이 바뀌었어요. 닫기를 눌러 확인해 주세요.');
+      }
+    }
     const now = Date.now(), title = name || '복약 알림';
-    const alarms = MA.alarmsOf(R.items).filter(a => a.at > now).map(a => ({ at: a.at, kind: a.kind, title, body: MA.bodyOf(a), tm: MA.fmtT(MA.hm(new Date(a.at))) }));
+    const alarms = MA.alarmsOf(R.items).filter(a => !a.shown && a.at > now).map(a => ({ at: a.at, kind: a.kind, title, body: MA.bodyOf(a), tm: MA.fmtT(MA.hm(new Date(a.at))) }));
     if (!alarms.length) throw new Error('남은 복용 알림이 없어요.');
     const rid = rnd();
     try { await post('/push/add', { ep: sub.endpoint, rid, at: [...new Set(alarms.map(a => Math.floor(a.at / 60e3)))] }); }
     catch (e) { MA.stat('fail'); throw e; }
-    if (replaceRid) { await post('/push/cancel', { ep: sub.endpoint, rid: replaceRid }).catch(() => {}); await DB.del(replaceRid); replaceRid = ''; }
+
     const reg = { rid, key: S.key, name, title: MA.headline(S), sub: MA.subline(S, R), T: S.T, DT: S.DT, z: S.z,
       items: R.items.map(it => Object.assign({}, it, { first: it.first.getTime() })), alarms, created: now };
-    await DB.put(reg);
+    // 새 일정이 기기에 저장되기 전에 기존 알림을 지우지 않는다.
+    try { await DB.put(reg); }
+    catch (e) {
+      MA.stat('fail');
+      try { await post('/push/cancel', { ep: sub.endpoint, rid }); }
+      catch (err) { throw new Error('저장과 취소를 확인하지 못했어요. 추가 알림이 올 수 있어요. 약국에 문의해 주세요.'); }
+      throw new Error('저장하지 못했어요. 휴대폰의 저장 공간과 브라우저 설정을 확인해 주세요.');
+    }
+    if (replaceRid) {
+      const old = replaceRid;
+      replaceRid = '';
+      try {
+        await post('/push/cancel', { ep: sub.endpoint, rid: old });
+        await removeReg(old);
+      } catch (e) {
+        // 새 알림을 다시 등록하지 않도록 이전 일정의 해제만 재시도한다.
+        main.close();
+        MA.stat('fail');
+        S = MA.read();
+        try { return await showManage(await regsNow(S.ok ? S.key : null), old); }
+        catch (err) {
+          MA.notice('이전 알림을 확인해 주세요', '새 알림은 등록했어요. 이전 알림도 올 수 있으니 QR을 다시 찍어 이전 알림을 꺼 주세요.');
+          return MA.show('v-main');
+        }
+      }
+    }
     main.close();
     showDone(reg);
   }
@@ -122,31 +165,36 @@
   }
 
   // ---------- 알림 관리 (이 QR로 등록한 휴대폰, 또는 알림을 눌러 들어온 경우) ----------
+  // 푸시 처리기가 표시 상태를 기록하는 중에 삭제한 일정이 되살아나지 않도록 한다.
+  function removeReg(id) {
+    return navigator.locks ? navigator.locks.request('med-alarm-regs', () => DB.del(id)) : DB.del(id);
+  }
   async function regsNow(onlyKey) {
     const now = Date.now();
     let regs = await DB.all();
-    for (const r of regs) if (!r.alarms.some(a => a.at > now)) await DB.del(r.rid);       // 끝난 알림은 정리
-    regs = regs.filter(r => r.alarms.some(a => a.at > now));
+    for (const r of regs) if (!r.alarms.some(a => !a.shown && a.at >= now - 45 * 60000)) await removeReg(r.rid);       // 끝난 알림은 정리
+    regs = regs.filter(r => r.alarms.some(a => !a.shown && a.at > now));
     return onlyKey != null ? regs.filter(r => r.key === onlyKey) : regs;
   }
-  async function showManage(regs) {
+  async function showManage(regs, previous) {
     const now = Date.now();
     const cards = regs.sort((a, b) => a.created - b.created).map(r => {
-      const left = r.alarms.filter(a => a.at > now), dz = left.filter(a => a.kind === 'z').length, dd = left.length - dz;
+      const left = r.alarms.filter(a => !a.shown && a.at > now), dz = left.filter(a => a.kind === 'z').length, dd = left.length - dz;
       const next = left[0] ? left[0].at : 0;
       return `<div class="mcard" data-rid="${esc(r.rid)}">
+        ${r.rid === previous ? '<div class="info" role="alert"><b class="t">이전 알림을 꺼 주세요</b><span>새 알림은 등록했지만 이전 알림 해제를 확인하지 못했어요. 아래에서 이전 알림만 꺼 주세요.</span></div>' : ''}
         <div class="mhead"><span class="on">${icons.BELL('#088047', 16)}알림 켜져 있음</span><h1>${esc(r.name || '복약')} 알림</h1>
           <span class="p">${esc(r.sub)}<br>남은 알림 ${left.length}번</span>
           <span class="c">(약 알림 ${dd}회${dz ? ` + 떨어지기 전 알림 ${dz}회` : ''})</span></div>
         <div class="sec">${MA.listHtml(r.items.map(it => Object.assign({}, it, { first: new Date(it.first) })), next)}</div>
         <div class="actions"><button type="button" class="btn mid" data-edit>${icons.CLOCK}시간 바꾸기</button>
-          <button type="button" class="btn2 red" data-off>${BELL_OFF_S}이 약 알림 모두 끄기</button></div></div>`;
+          <button type="button" class="btn2 red" data-off>${BELL_OFF_S}${r.rid === previous ? '이전 알림 끄기' : '이 알림 끄기'}</button></div></div>`;
     }).join('');
     $('v-manage').innerHTML = cards + `<div class="spacer"></div><div class="actions" style="padding-top:0">
         <button type="button" class="link" id="mg-test">테스트 알림 보내기</button>
         ${S.ok ? '<button type="button" class="link" id="mg-new">이 QR로 새로 등록하기</button>' : ''}</div>${MA.FOOT(false)}`;
     $('mg-test').onclick = testNotice;
-    if ($('mg-new')) $('mg-new').onclick = () => { replaceRid = ''; MA.show('v-main'); };
+    if ($('mg-new')) $('mg-new').onclick = () => { replaceRid = ''; S = MA.read(); startMain(); MA.show('v-main'); };
     $('v-manage').querySelectorAll('.mcard').forEach(card => {
       const r = regs.find(x => x.rid === card.dataset.rid);
       card.querySelector('[data-edit]').onclick = () => editReg(r);
@@ -158,11 +206,16 @@
           const reg = await navigator.serviceWorker.getRegistration();
           const sub = reg && await reg.pushManager.getSubscription();
           if (sub) await post('/push/cancel', { ep: sub.endpoint, rid: r.rid });
-          await DB.del(r.rid);
+          await removeReg(r.rid);
           MA.stat('off');
           MA.toast('알림을 껐어요.');
           const rest = await regsNow(S.ok && location.hash !== '#manage' ? S.key : null);
-          if (rest.length) showManage(rest); else { startMain(); MA.show('v-main'); }
+          if (rest.length) return showManage(rest, previous);
+          replaceRid = '';
+          S = MA.read();
+          if (S.ok) startMain();
+          else MA.notice('등록된 알림이 없어요', '알림을 새로 받으려면 약 봉투의 QR을 찍어 주세요.');
+          MA.show('v-main');
         } catch (e) { off.disabled = false; MA.toast('알림을 끄지 못했어요. 잠시 후 다시 시도해 주세요.'); }
       };
     });
@@ -173,8 +226,10 @@
   function editReg(r) {
     S = MA.read(r.key);
     Object.assign(S.T, r.T); Object.assign(S.DT, r.DT); S.z = r.z; S.name = r.name || ''; S.took = false;
-    // 남은 복용 횟수만 다시 잡음 (주기 복용·1회 알림은 날짜가 고정이라 그대로)
-    if (!['c', 'x'].includes(S.kind)) S.left = r.alarms.filter(a => a.kind === 'dose' && a.at > Date.now()).length;
+    S.edit = r;
+    const dates = r.alarms.filter(a => a.kind === 'dose').map(a => a.at);
+    S.canAddZ = !r.alarms.some(a => a.kind === 'z') && dates.length > 1 &&
+      Math.round((MA.today0(new Date(Math.max(...dates))) - MA.today0(new Date(Math.min(...dates)))) / 864e5) >= 6;
     replaceRid = r.rid;
     MA.stat('edit');
     startMain(true);
@@ -188,7 +243,7 @@
       method: icons.BELL('#333333', 18) + '이 휴대폰 알림으로 받아요',
       otherText: OTHER[0], otherHref: other,
       priv: '개인정보 보호를 위해 알림 이름은 휴대폰에만 저장해요. 서버에는 알림 보낼 시각만 잠시 두었다가, 보낸 후 바로 삭제해요.',
-      hint: '다음 화면에서 <em>[허용]</em>을 눌러 주세요. 그래야 알림이 와요.',
+      hint: PUSH_OK && Notification.permission === 'granted' ? '알림 권한이 켜져 있어요. 아래 버튼으로 등록을 마쳐 주세요.' : '다음 화면에서 <em>[허용]</em>을 눌러 주세요. 그래야 알림이 와요.',
       banner: S.go === 'push' ? '기본 브라우저로 열었어요' : '', ring: S.go === 'push',
       onMain: () => {
         if (INAPP) { handoff(); return false; }
@@ -198,7 +253,12 @@
       onSubmit: submit,
     });
     // 시간을 바꾸는 중에는 '방금 약을 먹었어요'를 감춤 (이미 진행 중인 일정)
-    if (editing) $('m-took').hidden = true;
+    $('sh-err').setAttribute('role', 'alert');
+    $('m-err').setAttribute('role', 'alert');
+    if (editing) {
+      $('m-took').hidden = true;
+      $('sh-ok').textContent = '변경한 시간으로 저장하기';
+    }
     else MA.stat('view');
   }
 
@@ -208,7 +268,11 @@
       try {
         const regs = await regsNow(fromNotice ? null : S.key);
         if (regs.length) return showManage(regs);
-      } catch (e) { /* 저장소를 못 쓰면 첫 화면 */ }
+      } catch (e) {
+        MA.notice('저장된 알림을 확인하지 못했어요', '중복 등록을 피하려면 브라우저의 사이트 저장 권한을 확인하고 다시 열어 주세요.');
+        return;
+      }
+      if (fromNotice) return MA.notice('등록된 알림이 없어요', '알림을 새로 받으려면 약 봉투의 QR을 찍어 주세요.');
     }
     if (!S.has) return MA.notice('약 봉투의 QR을<br>찍어 주세요', '약국에서 받은 약 봉투의 QR을 휴대폰 카메라로 찍으면 복약 알림을 받을 수 있어요.');
     if (!S.ok) return MA.notice('QR을 읽지 못했어요', 'QR 정보가 올바르지 않아요. 약국에 문의해 주세요.');
