@@ -79,6 +79,7 @@ var MA = (function () {
   // ---- 알림 계획: 항목 = {code, name, first, rule(D1~D7 | W1010100 | M1 | X), n, t} ----
   //  - 등록하는 지금 이후 가장 가까운 복용 시간부터 (지난 시간은 건너뜀)
   //  - '방금 약을 먹었어요': 지금과 가장 가까운 오늘 복용분을 먹은 것으로 보고 1회 빼고 그 다음부터
+  //  - S.left(시간 바꾸기): 처방 전체가 아니라 남은 복용 횟수만큼만 다시 잡음 (이미 먹은 분량을 다시 넣지 않음)
   function plan(S, now) {
     now = now || new Date();
     const today = today0(now), items = [], took = S.took, D = S.D, T = S.T, DT = S.DT, kind = S.kind;
@@ -91,10 +92,10 @@ var MA = (function () {
       slots.sort((a, b) => (a.nx - b.nx) || a.t.localeCompare(b.t));
       const occ = [];
       for (let d = -1; d <= D + 1; d++) for (const s of slots) occ.push({ s, day: d, when: at(today, d + s.nx, s.t) });
-      let total = D * slots.length, from;
+      let total = S.left != null ? S.left : D * slots.length, from;
       const todays = occ.filter(o => o.day === 0);
       const near = todays.reduce((a, o) => !a || Math.abs(o.when - now) < Math.abs(a.when - now) ? o : a, null);
-      if (took && near) { total -= 1; from = occ.indexOf(near) + 1; } else from = occ.findIndex(o => o.when > now);
+      if (took && near && S.left == null) { total -= 1; from = occ.indexOf(near) + 1; } else from = occ.findIndex(o => o.when > now);
       const pick = occ.slice(from, from + Math.max(0, total));
       for (const s of slots) {
         const mine = pick.filter(o => o.s === s);
@@ -102,12 +103,12 @@ var MA = (function () {
       }
     } else if (IV[kind]) {
       const iv = IV[kind], t = T[kind];
-      let total = Math.ceil(D / iv), first;
-      if (took) { total -= 1; first = at(today, iv, t); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
+      let total = S.left != null ? S.left : Math.ceil(D / iv), first;
+      if (took && S.left == null) { total -= 1; first = at(today, iv, t); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
       if (total > 0) items.push({ code: kind, name: NAME[kind], first, rule: 'D' + iv, n: total, t });
     } else if (kind === 'mo') {
-      const t = T.mo; let total = D, first;
-      if (took) { total -= 1; first = addMonths(at(today, 0, t), 1); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
+      const t = T.mo; let total = S.left != null ? S.left : D, first;
+      if (took && S.left == null) { total -= 1; first = addMonths(at(today, 0, t), 1); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
       if (total > 0) items.push({ code: 'mo', name: NAME.mo, first, rule: 'M1', n: total, t });
     } else if (kind === 'wd') {
       const t = T.wd, occ = [];
@@ -115,6 +116,7 @@ var MA = (function () {
       let list = occ;
       if (took && occ.length && occ[0].toDateString() === today.toDateString()) list = occ.slice(1);
       list = list.filter(w => w > now);
+      if (S.left != null) list = list.slice(0, S.left);
       if (list.length) items.push({ code: 'wd', name: '매주 ' + [...WEEK].filter((_, i) => S.W[i] === '1').join('·'), first: list[0], rule: 'W' + S.W, n: list.length, t });
     } else if (kind === 'c') {
       const [a, b] = S.C, t = T.c, s0 = new Date(DT.c + 'T00:00');

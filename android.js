@@ -173,6 +173,8 @@
   function editReg(r) {
     S = MA.read(r.key);
     Object.assign(S.T, r.T); Object.assign(S.DT, r.DT); S.z = r.z; S.name = r.name || ''; S.took = false;
+    // 남은 복용 횟수만 다시 잡음 (주기 복용·1회 알림은 날짜가 고정이라 그대로)
+    if (!['c', 'x'].includes(S.kind)) S.left = r.alarms.filter(a => a.kind === 'dose' && a.at > Date.now()).length;
     replaceRid = r.rid;
     MA.stat('edit');
     startMain(true);
