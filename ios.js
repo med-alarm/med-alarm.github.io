@@ -87,7 +87,7 @@
   else {
     main = MA.mountMain(S, {
       method: icons.CALI.replace('width="22" height="22"', 'width="18" height="18"').replace('currentColor', '#333333') + '아이폰 캘린더에 등록돼요',
-      otherText: '갤럭시 등 다른 휴대폰을 쓰시나요?', otherHref: MA.carry(S, 'android.html'),
+      otherText: '갤럭시 등 다른 휴대폰을 쓰시나요?', otherHref: s => MA.carry(s, 'android.html'),
       priv: '개인정보 보호를 위해 알림 이름과 일정은 이 휴대폰 캘린더에만 저장해요. 약국 서버로 보내지 않아요.',
       hint: '다음 화면에서 <em id="ios-add">[모두 추가]</em>를 눌러 주세요. 그래야 알림이 와요.',
       // 일정이 1개면 아이폰 버튼이 [캘린더에 추가], 여러 개면 [모두 추가]

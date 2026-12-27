@@ -238,10 +238,9 @@
 
   // ---------- 첫 화면 ----------
   function startMain(editing) {
-    const other = MA.carry(S, 'ios.html');
     main = MA.mountMain(S, {
       method: icons.BELL('#333333', 18) + '이 휴대폰 알림으로 받아요',
-      otherText: OTHER[0], otherHref: other,
+      otherText: OTHER[0], otherHref: s => MA.carry(s, 'ios.html'),
       priv: '개인정보 보호를 위해 알림 이름은 휴대폰에만 저장해요. 서버에는 알림 보낼 시각만 잠시 두었다가, 보낸 후 바로 삭제해요.',
       hint: PUSH_OK && Notification.permission === 'granted' ? '알림 권한이 켜져 있어요. 아래 버튼으로 등록을 마쳐 주세요.' : '다음 화면에서 <em>[허용]</em>을 눌러 주세요. 그래야 알림이 와요.',
       banner: S.go === 'push' ? '기본 브라우저로 열었어요' : '', ring: S.go === 'push',

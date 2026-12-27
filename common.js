@@ -145,7 +145,23 @@ var MA = (function () {
     return { items, last, zAt, err, active, count:doses.length };
   }
 
+  // 같은 시각에 두 번 복용하도록 잡힌 경우 (아침·점심을 같은 시각으로 바꾼 경우 등)
+  function dupErr(S, active) {
+    if (S.kind === 'daily') {
+      const ks = S.P.filter(k => !active || active.has(k)).sort((a, b) => DAILY.indexOf(a) - DAILY.indexOf(b));
+      for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++)
+        if (S.T[ks[i]] === S.T[ks[j]]) return `${NAME[ks[i]]}과 ${NAME[ks[j]]} 시각이 같아요. 다른 시각으로 바꿔 주세요.`;
+    }
+    if (S.kind === 'x' && S.XN > 1 && (!active || (active.has('x1') && active.has('x2')))
+        && S.T.x1 === S.T.x2 && S.DT.x1 === S.DT.x2) return '알림 1과 알림 2의 날짜·시각이 같아요. 다르게 바꿔 주세요.';
+    return '';
+  }
   function plan(S, now) {
+    const R = planRaw(S, now), d = dupErr(S, R.active);
+    if (d && !R.err) R.err = d;
+    return R;
+  }
+  function planRaw(S, now) {
     now = now || new Date();
     if (S.edit) return remainingPlan(S, now);
     const today = today0(now), items = [], took = S.took, D = S.D, T = S.T, DT = S.DT, kind = S.kind;
@@ -400,7 +416,7 @@ var MA = (function () {
       </div>
       <p class="err" id="m-err" role="alert" hidden style="margin:14px 24px 0"></p>
       <div class="spacer"></div>
-      ${FOOT(true, cfg.otherText, cfg.otherHref)}
+      ${FOOT(true, cfg.otherText, typeof cfg.otherHref === 'function' ? cfg.otherHref(S) : cfg.otherHref)}
       <div class="dockpad"></div>
       <div class="dock" id="m-dock"><div><span class="method">${cfg.method}</span>
         <button type="button" class="btn${cfg.ring ? ' ring' : ''}" id="m-go">${BELL()}복약 알림 받기</button></div></div>
@@ -423,7 +439,12 @@ var MA = (function () {
     function render() {
       R = plan(S);
       $('m-h1').textContent = S.edit ? (R.count ? '남은 복약 알림 ' + R.count + '회' : '남은 알림 시간 변경') : headline(S);
-      $('m-sub').textContent = subline(S, R);
+      // 기간 + 총 횟수 (1회 알림 제외)
+      const nDose = alarmsOf(R.items).filter(a => a.kind === 'dose').length;
+      $('m-sub').textContent = subline(S, R) + (nDose > 1 && S.kind !== 'x' ? ` · 총 ${nDose}번` : '');
+      // 다른 휴대폰 링크: 지금 바꾼 시각·체크를 실어서
+      const oth = root.querySelector('a.other');
+      if (oth && typeof cfg.otherHref === 'function') oth.href = cfg.otherHref(S);
       $('m-times').innerHTML = timesHtml(S, R.active);
       $('m-cal').innerHTML = calHtml(R.items, calOpen);
       $('m-cal').hidden = !R.items.length;
