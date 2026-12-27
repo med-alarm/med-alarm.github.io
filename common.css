@@ -199,7 +199,7 @@ button:focus-visible, a:focus-visible { outline:3px solid #1553ad; outline-offse
   .sheet-body { padding:16px; }
 }
 @media(max-height:420px) {
-  .sheet .box { max-height:100dvh; }
+  .sheet .box { max-height:100dvh; overflow-y:auto; }   /* 낮은 화면: 창 전체를 스크롤해 버튼까지 내려갈 수 있게 */
   .sheet-body { overflow:visible; flex:none; }
   .dock { position:static; }
   .dockpad { display:none; }
