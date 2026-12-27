@@ -27,7 +27,9 @@ var MA = (function () {
   // 자기전 시각이 자정을 넘기면(0~4시) 전날 밤 복용으로 침 → 날짜를 하루 뒤로
   const night = (code, hhmm) => code === 'b' && +hhmm.slice(0, 2) < 5 ? 1 : 0;
   const at = (d0, add, hhmm) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + add, +hhmm.slice(0, 2), +hhmm.slice(3));
-  const addMonths = (d, k) => new Date(d.getFullYear(), d.getMonth() + k, d.getDate(), d.getHours(), d.getMinutes());
+  // k달 뒤 같은 날. 그 날이 없는 달(2월 30일 등)은 그달 말일로 (1월 31일 → 2월 28일, 3월 31일 …)
+  const addMonths = (d, k, dom) => { const y = d.getFullYear(), m = d.getMonth() + k, last = new Date(y, m + 1, 0).getDate();
+    return new Date(y, m, Math.min(dom || d.getDate(), last), d.getHours(), d.getMinutes()); };
   const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const wk = d => (d.getDay() + 6) % 7;                      // 월=0 … 일=6
@@ -170,7 +172,8 @@ var MA = (function () {
     } else if (kind === 'mo') {
       const t = T.mo; let total = D, first;
       if (took) { total -= 1; first = addMonths(at(today, 0, t), 1); } else first = at(today, 0, t) > now ? at(today, 0, t) : at(today, 1, t);
-      if (total > 0) items.push({ code: 'mo', name: NAME.mo, first, rule: 'M1', n: total, t });
+      // dom: 기준 날짜(1월 31일에 먹었으면 31). 2월 28일 다음은 3월 31일
+      if (total > 0) items.push({ code: 'mo', name: NAME.mo, first, rule: 'M1', n: total, t, dom: took ? today.getDate() : first.getDate() });
     } else if (kind === 'wd') {
       const t = T.wd, occ = [];
       for (let d = 0; d < D; d++) { const w = at(today, d, t); if (S.W[wk(w)] === '1') occ.push(w); }
@@ -215,7 +218,7 @@ var MA = (function () {
     if (it.rule === 'X' || it.n < 2) return out;
     if (it.rule[0] === 'D') { for (let k = 1; k < it.n; k++) out.push(at(it.first, k * +it.rule.slice(1), hm(it.first))); }
     else if (it.rule === 'M1') {
-      for (let m = 1; out.length < it.n && m < 400; m++) { const d = addMonths(it.first, m); if (d.getDate() === it.first.getDate()) out.push(d); }
+      for (let m = 1; out.length < it.n; m++) out.push(addMonths(it.first, m, it.dom));   // 매달 1번, 없는 날은 말일
     } else {
       for (let d = at(it.first, 1, hm(it.first)); out.length < it.n; d = at(d, 1, hm(it.first))) if (it.rule[1 + wk(d)] === '1') out.push(d);
     }

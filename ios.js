@@ -15,7 +15,11 @@
   function rruleOf(it) {
     if (it.rule === 'X' || it.n < 2) return '';
     if (it.rule[0] === 'D') return `FREQ=DAILY;INTERVAL=${it.rule.slice(1)};COUNT=${it.n}`;
-    if (it.rule === 'M1') return `FREQ=MONTHLY;COUNT=${it.n}`;
+    if (it.rule === 'M1') {
+      // 29~31일 시작: 그 날이 없는 달은 말일 (캘린더 기본은 그 달을 건너뜀)
+      const d = it.dom || it.first.getDate();
+      return d < 29 ? `FREQ=MONTHLY;COUNT=${it.n}` : `FREQ=MONTHLY;BYMONTHDAY=${Array.from({ length: d - 27 }, (_, i) => 28 + i).join(',')};BYSETPOS=-1;COUNT=${it.n}`;
+    }
     return `FREQ=WEEKLY;BYDAY=${['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'].filter((_, i) => it.rule[1 + i] === '1').join(',')};COUNT=${it.n}`;
   }
   // 일정 제목: "감기약 · 저녁" (이름이 없으면 "복약 알림 · 저녁"). 약 떨어지기 전은 "… · 마지막 복용일 2일 전"
