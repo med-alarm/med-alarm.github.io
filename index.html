@@ -11,16 +11,31 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="common.css">
 <title>복약 알림</title>
 <script src="router.js"></script>
+<script defer src="entry-pc.js"></script>
+<style>
+  body { margin:0 auto; max-width:460px; min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; color:#111; font:16px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif; word-break:keep-all; text-align:center; }
+  main { flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:20px; padding:40px 20px; }
+  .phone { padding:15px; background:#eaf5ef; border-radius:50%; }
+  h1 { margin:0; font-size:30px; line-height:1.3; font-weight:900; }
+  p { margin:0; font-size:18px; line-height:1.55; color:#333; }
+  #qr { padding:14px; border:2px solid #eef0ef; border-radius:18px; background:white; }
+  #qr svg { display:block; width:min(220px,74vw); height:auto; }
+  footer { padding:12px 24px 14px; font-size:12px; line-height:1.6; color:#555; }
+  a { color:inherit; }
+  .go body { visibility:hidden; }
+</style>
 </head>
 <body>
-<div class="wrap">
-  <div class="view on" id="v-main"></div>
-</div>
-<script src="qrcode.js"></script>
-<script src="common.js"></script>
-<script src="pc.js"></script>
+<main>
+  <svg class="phone" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#088047" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>
+  <h1>휴대폰에서 열어 주세요</h1>
+  <p>복약 알림은 휴대폰에서만 받을 수 있어요.<br>
+    <span id="guide" role="status">약 봉투의 QR을 휴대폰 카메라로 찍어 주세요.</span>
+  </p>
+  <div class="qr" id="qr" role="img" aria-label="이 화면 QR" hidden></div>
+</main>
+<footer>문의 <a href="mailto:ahyeonolive@naver.com">ahyeonolive@naver.com</a> · <a href="privacy.html">개인정보처리방침</a></footer>
 </body>
 </html>
