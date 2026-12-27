@@ -93,15 +93,16 @@
       if (Notification.permission === 'denied') { main.close(); return showBlocked(); }
       throw new Error('알림에 연결하지 못했어요. 인터넷 연결과 브라우저 알림 권한을 확인해 주세요.');
     }
+    // 권한 창·구독을 기다리는 사이 첫 알림 시각이 지났을 수 있음 → 새 등록·시간 변경 모두 다시 계산해서 비교
     if (replaceRid) {
       const saved = (await DB.all()).find(r => r.rid === replaceRid);
       if (!saved) throw new Error('이전 일정이 바뀌었어요. 화면을 새로 열어 주세요.');
       S.edit = saved;
-      const current = MA.plan(S);
-      if (current.err || JSON.stringify(MA.alarmsOf(R.items)) !== JSON.stringify(MA.alarmsOf(current.items))) {
-        main.render();
-        throw new Error('남은 일정이 바뀌었어요. 닫기를 눌러 확인해 주세요.');
-      }
+    }
+    const current = MA.plan(S);
+    if (current.err || JSON.stringify(MA.alarmsOf(R.items)) !== JSON.stringify(MA.alarmsOf(current.items))) {
+      main.render();
+      throw new Error('일정이 바뀌었어요. 닫기를 눌러 첫 알림을 확인한 뒤 다시 눌러 주세요.');
     }
     const now = Date.now(), title = name || '복약 알림';
     const alarms = MA.alarmsOf(R.items).filter(a => !a.shown && a.at > now).map(a => ({ at: a.at, kind: a.kind, title, body: MA.bodyOf(a), tm: MA.fmtT(MA.hm(new Date(a.at))) }));

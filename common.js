@@ -170,14 +170,23 @@ var MA = (function () {
       const slots = kind === 'daily'
         ? S.P.map(k => ({ code: k, name: NAME[k], t: T[k], nx: night(k, T[k]) }))
         : Array.from({ length: kind === 'h8' ? 3 : 2 }, (_, i) => ({ code: kind, name: NAME[kind], idx: i + 1, t: plusH(T[kind], (kind === 'h8' ? 8 : 12) * i), nx: 0 }));
-      // 하루 안의 순서: 자정 넘긴 자기전은 맨 뒤
-      slots.sort((a, b) => (a.nx - b.nx) || a.t.localeCompare(b.t));
       const occ = [];
-      for (let d = -1; d <= D + 1; d++) for (const s of slots) occ.push({ s, day: d, when: at(today, d + s.nx, s.t) });
+      if (kind === 'daily') {
+        // 하루 안의 순서: 자정 넘긴 자기전은 맨 뒤
+        slots.sort((a, b) => (a.nx - b.nx) || a.t.localeCompare(b.t));
+        for (let d = -1; d <= D + 1; d++) for (const s of slots) occ.push({ s, day: d, when: at(today, d + s.nx, s.t) });
+      } else {
+        // 8·12시간마다: '첫 알림' 시각을 기준으로 간격대로 이어지는 하나의 줄 (어제 첫 알림부터)
+        const step = (kind === 'h8' ? 8 : 12) * 3600e3, a0 = at(today, -1, T[kind]).getTime();
+        for (let k = 0; k < (D + 3) * slots.length; k++) occ.push({ s: slots[k % slots.length], day: Math.floor(k / slots.length) - 1, when: new Date(a0 + k * step) });
+      }
       let total = D * slots.length, from;
-      const todays = occ.filter(o => o.day === 0);
-      const near = todays.reduce((a, o) => !a || Math.abs(o.when - now) < Math.abs(a.when - now) ? o : a, null);
-      if (took && near) { total -= 1; from = occ.indexOf(near) + 1; } else from = occ.findIndex(o => o.when > now);
+      // '방금 먹었어요': 어제·오늘 복용분 중 지금과 가장 가까운 것을 먹은 것으로 (자정 넘긴 자기전 포함)
+      const cand = occ.filter(o => o.day <= 0);
+      const near = cand.reduce((a, o) => !a || Math.abs(o.when - now) < Math.abs(a.when - now) ? o : a, null);
+      if (took && near) { total -= 1; from = occ.indexOf(near) + 1; }
+      // 8·12시간마다는 지정한 첫 알림 시각부터 시작
+      else from = occ.findIndex(o => o.when > now && (kind === 'daily' || o.s === slots[0]));
       const pick = occ.slice(from, from + Math.max(0, total));
       for (const s of slots) {
         const mine = pick.filter(o => o.s === s);
