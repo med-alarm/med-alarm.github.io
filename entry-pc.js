@@ -2,7 +2,10 @@
 'use strict';
 (function () {
   if (!window.__pc) return;
-  try {
+  // 실제 손님만 집계: QR 정보(#p=…)가 있고 봇·자동화 브라우저가 아닐 때
+  const real = !navigator.webdriver && !/bot|crawl|spider|slurp|headless|lighthouse|preview/i.test(navigator.userAgent)
+    && !!new URLSearchParams(location.hash.slice(1) || location.search.slice(1)).get('p');
+  if (real) try {
     navigator.sendBeacon('https://pill-alarm.alarming.workers.dev/stat',
       new Blob([JSON.stringify({ p: 'pc', e: 'view' })], { type: 'text/plain' }));
   } catch (e) { /* 집계 오류가 QR 표시를 막지 않게 한다. */ }

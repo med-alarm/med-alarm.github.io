@@ -546,7 +546,12 @@ var MA = (function () {
     return base + (useQuery ? '?' : '#') + h.toString();
   }
   // 이용 횟수: 날짜·화면·이벤트별 합계 +1만 (쿠키·기기 정보 없음)
+  // 집계에서 뺄 것: 자동화 브라우저·봇, 그리고 QR 정보 없이 연 화면 (실제 손님은 QR을 찍어 #p=… 를 갖고 옴)
+  const BOT = /bot|crawl|spider|slurp|headless|lighthouse|preview/i;
+  const hasQR = () => !!new URLSearchParams(location.hash.slice(1) || location.search.slice(1)).get('p');
   function stat(e) {
+    if (navigator.webdriver || BOT.test(navigator.userAgent)) return;
+    if (e === 'view' && !hasQR()) return;
     try {
       const p = /ios\.html$/.test(location.pathname) ? 'ios' : /android\.html$/.test(location.pathname) ? 'android' : 'pc';
       navigator.sendBeacon('https://pill-alarm.alarming.workers.dev/stat', new Blob([JSON.stringify({ p, e })], { type: 'text/plain' }));
